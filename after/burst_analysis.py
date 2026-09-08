@@ -28,6 +28,8 @@ import argparse
 import glob
 import json
 import os
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, cast
 
 import h5py
@@ -41,8 +43,9 @@ import seaborn as sns  # noqa: F401  # 导入后会向 Matplotlib 注册 ``mako`
 from matplotlib import gridspec
 
 from .burst_dm import analyze_dm
-from .burst_pol import analyze_pol, plot_polarization
-from .burst_properties import calc_burst_properties
+from .burst_pol import RM_SIGNIFICANCE_THRESHOLD, analyze_pol, plot_polarization
+from .burst_properties import PROPERTY_FIELDS, calc_burst_properties, invalid_properties
+from .provenance import code_signature, dependency_versions, file_identity, file_sha256, write_json_atomic
 from .rfi import cal_rfi, robust_channel_mask
 
 
@@ -69,6 +72,30 @@ def _empty_pol_result(freq, status, reason):
         "center_freq": center_freq,
         "pol_status": status,
         "pol_error_reason": str(reason),
+        "rm_status": status,
+        "rm_error_reason": str(reason),
+    }
+
+
+RESULT_COLUMNS = [
+    "file_name", "burst_idx", *PROPERTY_FIELDS, "properties_status",
+    "properties_error_reason", "valid_channel_count", "noise_sample_count",
+    "dm", "dm_err", "dm_status", "dm_error_reason",
+    *_empty_pol_result(np.array([]), "", "").keys(),
+    "rm_search_min", "rm_search_max", "rm_significance_threshold", "bootstrap_seed", "n_boot",
+]
+
+
+def _invalid_analysis_row(h5_path, index, freq, reason, polarization_available, rm_min, rm_max, props=None):
+    """为已确认但缺少有效分析数据的 burst 保留可追溯结果行。"""
+    pol_reason = reason if polarization_available else "输入观测只有 AA/BB 两路，RM 和偏振不可用"
+    return {
+        "file_name": os.path.basename(h5_path), "burst_idx": index,
+        **(invalid_properties(reason) if props is None else props),
+        "dm": np.nan, "dm_err": np.nan, "dm_status": "invalid", "dm_error_reason": reason,
+        **_empty_pol_result(freq, "invalid" if polarization_available else "unavailable", pol_reason),
+        "rm_search_min": float(rm_min), "rm_search_max": float(rm_max),
+        "rm_significance_threshold": RM_SIGNIFICANCE_THRESHOLD,
     }
 
 
@@ -410,7 +437,11 @@ def analyze_one_file(
         raise ValueError(f"定标 H5 的 npol 必须为 2 或 4，实际为 {npol}")
     polarization_available = npol == 4
 
-    burst_regions = json.loads(attrs["bursts"]) if "bursts" in attrs else []
+    if "bursts" not in attrs:
+        raise ValueError(f"{basename}: 缺少 attrs['bursts']，请先完成检测或标注恢复")
+    burst_regions = json.loads(attrs["bursts"])
+    if not isinstance(burst_regions, list):
+        raise ValueError(f"{basename}: attrs['bursts'] 必须是区域列表")
     if not burst_regions:
         print(f"  [{basename}] 无爆发可分析")
         return []
@@ -423,6 +454,21 @@ def analyze_one_file(
     time_reso = float(np.asarray(attrs["time_reso"]).item())
     file_mjd  = float(np.asarray(attrs["file_mjd"]).item())
     dm_zero   = float(np.asarray(attrs["dm"]).item())
+    if freq.shape != (iquv.shape[2],) or not np.all(np.isfinite(freq) & (freq > 0)):
+        raise ValueError(f"{basename}: 频率轴维度或 MHz 数值无效")
+    if not np.isfinite(time_reso) or time_reso <= 0 or not np.isfinite(file_mjd):
+        raise ValueError(f"{basename}: 时间分辨率或文件起始 MJD 无效")
+    for region in burst_regions:
+        if not isinstance(region, dict) or any(
+            not isinstance(region.get(key), int) or isinstance(region.get(key), bool)
+            for key in ("time_start", "time_end", "freq_start", "freq_end")
+        ):
+            raise ValueError(f"{basename}: 检测区域必须包含整数采样及通道边界")
+        if not (
+            0 <= region["time_start"] < region["time_end"] <= iquv.shape[1]
+            and 0 <= region["freq_start"] < region["freq_end"] <= iquv.shape[2]
+        ):
+            raise ValueError(f"{basename}: 检测区域为空或越界，需复核标注与当前 H5")
 
     # ---- 1.5 额外下采样 (相对 _cal.h5 已有的倍率再做一次) ----
     saved_dt = int(np.asarray(attrs.get("down_time", 1)).item())
@@ -467,9 +513,9 @@ def analyze_one_file(
         if r["time_end"] > r["time_start"] and r["freq_end"] > r["freq_start"]
     ]
     if len(burst_regions) < n_before:
-        print(
-            f"  [{basename}] 下采样后 {n_before - len(burst_regions)} 个 "
-            f"爆发区间退化为空, 跳过"
+        raise ValueError(
+            f"{basename}: 目标下采样使 {n_before - len(burst_regions)} 个爆发区间为空，"
+            "请使用更细的分析分辨率"
         )
     if not burst_regions:
         return []
@@ -480,6 +526,17 @@ def analyze_one_file(
     noise_mask = np.ones(nsamp, dtype=bool)
     for r in burst_regions:
         noise_mask[r["time_start"] : r["time_end"]] = False
+
+    if np.count_nonzero(noise_mask) < 2:
+        reason = "已接受的爆发区域之外，背景采样点少于 2"
+        print(f"  [{basename}] 数据无效: {reason}")
+        return [
+            _invalid_analysis_row(
+                cal_h5_path, i, freq, reason, polarization_available, rm_min, rm_max,
+                invalid_properties(reason, noise_sample_count=np.count_nonzero(noise_mask)),
+            )
+            for i in range(len(burst_regions))
+        ]
 
     # ---- 3. 减基线: 按通道减噪声区的中值 ----
     # 先减基线再找 RFI, 避免通道间固定基线结构影响通道级 RFI 判定。
@@ -597,6 +654,19 @@ def analyze_one_file(
         freq_index[fs:fe]    = True
         freq_index[rfi_chan] = False
 
+        # 先验证 I 的可测性；无效频带或背景保留带原因的 NaN 行。
+        props = calc_burst_properties(
+            I, freq, time_reso, file_mjd, region, noise_mask, rfi_mask, freq_index,
+            gain=gain, gain_err=gain_err, n_boot=n_boot, rng=rng,
+        )
+        if props.get("properties_status", "ok") != "ok":
+            reason = props["properties_error_reason"]
+            results.append(_invalid_analysis_row(
+                cal_h5_path, bi, freq, reason, polarization_available, rm_min, rm_max, props
+            ))
+            print(f"    基本物理量无效: {reason}")
+            continue
+
         if polarization_available:
             # RM/偏振可以进一步限制频率范围，但不改变能量和 DM 的频率口径。
             rm_freq_index = freq_index.copy()
@@ -638,21 +708,6 @@ def analyze_one_file(
         # Stokes I 物理量(TOA, flux, fluence, width, 带宽)
         # 传入 freq_index 使 TOA 峰值在爆发频段内搜索;
         # 传入 gain/gain_err 以计算流量/能量的系统误差.
-        props = calc_burst_properties(
-            I,
-            freq,
-            time_reso,
-            file_mjd,
-            region,
-            noise_mask,
-            rfi_mask,
-            freq_index,
-            gain     = gain,
-            gain_err = gain_err,
-            n_boot   = n_boot,
-            rng      = rng,
-        )
-
         # DM 精化
         dm_out = analyze_dm(
             I,
@@ -668,7 +723,10 @@ def analyze_one_file(
         )
 
         # 偏振 (analyze_pol 返回 (标量 dict, PA 数组 dict))
-        if polarization_available:
+        if polarization_available and (not rm_indices.size or np.count_nonzero(rm_freq_index) < 2):
+            pol_out = _empty_pol_result(freq, "invalid", "RM 强时间样本为空或有效频率通道少于 2")
+            pa_arrays = None
+        elif polarization_available:
             try:
                 pol_out, pa_arrays = analyze_pol(
                     I,
@@ -706,6 +764,11 @@ def analyze_one_file(
                 reason = "输入观测只有 AA/BB 两路，RM 和偏振不可用",
             )
             pa_arrays = None
+
+        pol_out.update(
+            rm_search_min=float(rm_min), rm_search_max=float(rm_max),
+            rm_significance_threshold=RM_SIGNIFICANCE_THRESHOLD,
+        )
 
         # 跨爆发合并 PDF 所需的 PA 数组 + 最后一个 burst 的轮廓
         if pa_arrays is not None:
@@ -800,55 +863,93 @@ def analyze_all(
     target_down_time=None,
     target_down_freq=None,
 ):
-    """递归分析 cal_dir 下所有 _cal.h5，并汇总写 CSV。"""
-    h5_files = sorted(
-        glob.glob(os.path.join(cal_dir, "**", "*_cal.h5"), recursive=True)
-    )
-    if not h5_files:
-        print(f"未找到 _cal.h5: {cal_dir}")
-        return pd.DataFrame()
-
+    """递归分析已标注 H5，保存当前 CSV 及具有明确完成状态的运行清单。"""
+    parameters = {
+        "rfi_fft": rfi_fft, "rfi_channel_only": rfi_channel_only,
+        "rfi_channel_sigma": rfi_channel_sigma, "rfi_channel_window": rfi_channel_window,
+        "rfi_channel_grow": rfi_channel_grow, "dm_range": dm_range, "dm_step": dm_step,
+        "dm_snr_threshold": dm_snr_threshold, "rm_min": rm_min, "rm_max": rm_max,
+        "rm_peak_fraction": rm_peak_fraction, "rm_min_time_snr": rm_min_time_snr,
+        "rm_freq_min": rm_freq_min, "rm_freq_max": rm_freq_max,
+        "strongest_burst_only": strongest_burst_only, "n_boot": n_boot,
+        "target_down_time": target_down_time, "target_down_freq": target_down_freq,
+    }
     os.makedirs(output_dir, exist_ok=True)
-    all_results = []
-    rng         = np.random.default_rng(seed)
-    for h5_path in h5_files:
-        file_results = analyze_one_file(
-            h5_path,
-            output_dir,
-            rfi_fft              = rfi_fft,
-            rfi_channel_only     = rfi_channel_only,
-            rfi_channel_sigma    = rfi_channel_sigma,
-            rfi_channel_window   = rfi_channel_window,
-            rfi_channel_grow     = rfi_channel_grow,
-            dm_range             = dm_range,
-            dm_step              = dm_step,
-            dm_snr_threshold     = dm_snr_threshold,
-            rm_min               = rm_min,
-            rm_max               = rm_max,
-            rm_peak_fraction     = rm_peak_fraction,
-            rm_min_time_snr      = rm_min_time_snr,
-            rm_freq_min          = rm_freq_min,
-            rm_freq_max          = rm_freq_max,
-            strongest_burst_only = strongest_burst_only,
-            n_boot               = n_boot,
-            rng                  = rng,
-            target_down_time     = target_down_time,
-            target_down_freq     = target_down_freq,
-        )
-        for row in file_results:
-            row["bootstrap_seed"] = int(seed)
-            row["n_boot"]         = int(n_boot)
-        all_results.extend(file_results)
+    csv_path = Path(output_dir) / "burst_results.csv"
+    manifest_path = Path(output_dir) / "analysis_manifest.json"
+    source_dir = Path(__file__).parent
+    manifest = {
+        "status": "running", "started_at": datetime.now(timezone.utc).isoformat(),
+        "cal_dir": str(Path(cal_dir).resolve()), "output_dir": str(Path(output_dir).resolve()),
+        "parameters": {**parameters, "seed": int(seed)}, "files": [],
+        "dependencies": dependency_versions("numpy", "scipy", "h5py", "astropy", "numba", "pandas"),
+        "code_sha256": code_signature(*(
+            source_dir / name for name in (
+                "burst_analysis.py", "burst_properties.py", "burst_dm.py", "burst_pol.py", "rfi.py",
+            )
+        )),
+    }
+    write_json_atomic(manifest_path, manifest)
 
-    if all_results:
-        df       = pd.DataFrame(all_results)
-        csv_path = os.path.join(output_dir, "burst_results.csv")
-        df.to_csv(csv_path, index=False)
-        print(f"\n[OK] 已保存 {len(df)} 个爆发结果: {csv_path}")
-    else:
-        df = pd.DataFrame()
-        print("\n[警告] 无爆发结果可保存")
-    return df
+    def save_csv(frame):
+        temporary = csv_path.with_suffix(".csv.tmp")
+        try:
+            frame.to_csv(temporary, index=False)
+            os.replace(temporary, csv_path)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+
+    # 启动新一轮分析即使旧 CSV 失效；失败和零结果都由本轮清单明确记录。
+    save_csv(pd.DataFrame(columns=RESULT_COLUMNS))
+    all_results = []
+    rng = np.random.default_rng(seed)
+    try:
+        h5_files = sorted(glob.glob(os.path.join(cal_dir, "**", "*_cal.h5"), recursive=True))
+        if not h5_files:
+            raise FileNotFoundError(f"未找到 _cal.h5: {cal_dir}")
+        for h5_path in h5_files:
+            entry = file_identity(h5_path, content=True)
+            manifest["files"].append(entry)
+            with h5py.File(h5_path, "r") as handle:
+                if "bursts" not in handle.attrs:
+                    raise ValueError(f"{h5_path}: 缺少 attrs['bursts']，请先完成检测或标注恢复")
+                labels = json.loads(handle.attrs["bursts"])
+                if not isinstance(labels, list):
+                    raise ValueError(f"{h5_path}: attrs['bursts'] 必须是区域列表")
+                entry["accepted_regions"] = len(labels)
+            file_results = analyze_one_file(h5_path, output_dir, **parameters, rng=rng)
+            entry["analysis_rows"] = len(file_results)
+            for row in file_results:
+                row["bootstrap_seed"] = int(seed)
+                row["n_boot"] = int(n_boot)
+            all_results.extend(file_results)
+            write_json_atomic(manifest_path, manifest)
+
+        df = pd.DataFrame(all_results) if all_results else pd.DataFrame(columns=RESULT_COLUMNS)
+        columns = list(dict.fromkeys([*RESULT_COLUMNS, *df.columns]))
+        df = df.reindex(columns=columns)
+        save_csv(df)
+        manifest.update(
+            status="completed" if all_results else "no_bursts",
+            file_count=len(h5_files), row_count=len(df),
+            intentionally_empty_files=sum(entry["accepted_regions"] == 0 for entry in manifest["files"]),
+            accepted_regions=sum(entry["accepted_regions"] for entry in manifest["files"]),
+            properties_status_counts=df["properties_status"].value_counts().to_dict(),
+            dm_status_counts=df["dm_status"].value_counts().to_dict(),
+            rm_status_counts=df["rm_status"].value_counts().to_dict(),
+            csv_sha256=file_sha256(csv_path), finished_at=datetime.now(timezone.utc).isoformat(),
+        )
+        write_json_atomic(manifest_path, manifest)
+        print(f"\n[OK] 已保存 {len(df)} 个爆发结果: {csv_path}; status={manifest['status']}")
+        return df
+    except Exception as error:
+        manifest.update(
+            status="failed", error=f"{type(error).__name__}: {error}",
+            finished_at=datetime.now(timezone.utc).isoformat(),
+        )
+        write_json_atomic(manifest_path, manifest)
+        raise
 
 
 if __name__ == "__main__":

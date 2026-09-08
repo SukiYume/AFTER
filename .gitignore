@@ -11,6 +11,7 @@ dist/
 *.egg-info/
 
 # Generated data products and review outputs
+/runs/
 detections/
 analysis_output/
 analysis_outputs/

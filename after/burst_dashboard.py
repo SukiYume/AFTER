@@ -22,6 +22,7 @@
 import argparse
 import base64
 import io
+import json
 import math
 import re
 from datetime import datetime
@@ -38,6 +39,8 @@ import seaborn as sns  # 仅用于 set_theme(whitegrid) 提供基础网格主题
 from cycler import cycler
 from matplotlib import font_manager
 from matplotlib.colors import LinearSegmentedColormap
+
+from .provenance import file_sha256
 
 # =========================================================================== #
 # 一、全局配置：配色、字号、物理常数、列定义
@@ -164,6 +167,10 @@ COLUMN_LABELS = {
     "rm_significance": "RM 显著性",
     "linear_frac": "线偏振 (%)",
     "circular_frac": "圆偏振 (%)",
+    "properties_status": "强度测量状态",
+    "properties_error_reason": "强度测量无效原因",
+    "dm_status": "DM 状态",
+    "rm_status": "RM 状态",
 }
 
 
@@ -227,9 +234,15 @@ def load_results(csv_path, rm_threshold):
     if not csv_path.exists():
         raise FileNotFoundError(f"CSV not found: {csv_path}")
 
+    manifest_path = csv_path.with_name("analysis_manifest.json")
+    manifest = None
+    if csv_path.name == "burst_results.csv" and manifest_path.is_file():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("status") not in ("completed", "no_bursts"):
+            raise ValueError(f"分析尚未成功完成: {manifest.get('status')}; {manifest.get('error', '')}")
+        if manifest.get("csv_sha256") != file_sha256(csv_path):
+            raise ValueError("结果 CSV 与本轮分析清单不一致，请核对对应运行目录")
     df = pd.read_csv(csv_path)
-    if df.empty:
-        raise ValueError(f"CSV is empty: {csv_path}")
 
     for col in NUMERIC_COLUMNS:
         if col in df.columns:
@@ -253,12 +266,26 @@ def load_results(csv_path, rm_threshold):
     df["burst_no"]    = np.arange(1, len(df) + 1)
     df["burst_label"] = df["burst_no"].map(lambda value: f"B{value:03d}")
 
-    # rm_reliable：只有显著性达到阈值才算「可靠 RM」，下游据此决定是否展示偏振。
+    # 展示门槛同时要求搜索状态、显著性、RM 与误差有效。
     if "rm_significance" in df.columns:
         rm_reliable = df["rm_significance"] >= rm_threshold
     else:
         rm_reliable = pd.Series(False, index=df.index)
+    for name in ("rm", "rm_err"):
+        if name in df.columns:
+            rm_reliable &= np.isfinite(df[name])
+        else:
+            rm_reliable &= False
+    if "rm_err" in df.columns:
+        rm_reliable &= df["rm_err"] > 0
+    if "rm_status" in df.columns:
+        rm_reliable &= df["rm_status"].eq("detected")
+    if "pol_status" in df.columns:
+        rm_reliable &= df["pol_status"].eq("ok")
+    if "properties_status" in df.columns:
+        rm_reliable &= df["properties_status"].eq("ok")
     df["rm_reliable"] = rm_reliable.fillna(False)
+    df.attrs["analysis_manifest"] = manifest
     return df
 
 
@@ -1072,6 +1099,7 @@ def build_detail_table(df, show_pol, print_cap=200):
     S/N 最高的 print_cap 行，其余行通过 print-hide 类隐藏。
     """
     columns = [c for c in DETAIL_COLUMNS if c in df.columns]
+    columns += [c for c in ("properties_status", "properties_error_reason", "dm_status", "rm_status") if c in df.columns and c not in columns]
     if not show_pol:
         columns = [
             c
@@ -1435,6 +1463,48 @@ def build_css():
 # =========================================================================== #
 # 九、组装整页 HTML
 # =========================================================================== #
+def _rm_status_note(df):
+    """将搜索完成状态和输入可用性分别呈现。"""
+    if "rm_status" not in df.columns:
+        return f"达到当前 RM 展示条件的结果为 {int(df['rm_reliable'].sum())} 条；逐项解释请结合搜索图和误差。"
+    labels = {
+        "detected": "检出", "not_detected": "范围内未检出", "boundary_peak": "范围边界峰",
+        "failed": "计算失败", "unavailable": "观测产品不可用", "invalid": "有效数据不足",
+    }
+    counts = df["rm_status"].value_counts()
+    return "RM 状态：" + "；".join(f"{labels.get(name, name)} {count} 条" for name, count in counts.items()) + "。"
+
+
+def _build_empty_measurement_html(df, csv_path, metadata):
+    """为已确认零 burst 或全部测量无效的结果生成状态页。"""
+    manifest = df.attrs.get("analysis_manifest") or {}
+    if df.empty and manifest.get("status") == "no_bursts":
+        heading = "候选复核完成，保留 0 个 burst"
+        description = (
+            f"本轮处理 {manifest.get('file_count', 0)} 个文件，"
+            f"其中 {manifest.get('intentionally_empty_files', 0)} 个文件记录为空标注。"
+            "当前结果表为 0 行。"
+        )
+    elif df.empty:
+        heading = "当前结果表为 0 行"
+        description = "候选复核状态以本次观测的运行记录为准。"
+    else:
+        heading = "当前有效测量为 0 条"
+        description = f"结果表保留 {len(df)} 个已标注区域及其无效原因。请按原因核查有效频带和背景。"
+    reasons = df.get("properties_error_reason", pd.Series(dtype=str)).dropna().value_counts()
+    items = "".join(f"<li>{escape(str(reason))}：{count} 条</li>" for reason, count in reasons.items())
+    table = build_detail_table(df, False) if not df.empty else ""
+    return f"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(metadata['title'])}</title><style>{build_css()}</style></head><body>
+<main class="shell"><div class="topbar"><span class="brand">◇ BURST DOSSIER</span>
+<span class="topbar-meta">{escape(Path(csv_path).name)}</span></div>
+<header class="hero"><div class="hero-id"><div class="hero-eyebrow">FAST · OBSERVATION REVIEW</div>
+<h1 class="hero-title">{escape(metadata['source'])}</h1><p>{escape(metadata['date'])}</p></div></header>
+<section class="block"><h2>{heading}</h2><p>{escape(description)}</p><ul>{items}</ul>{table}</section>
+</main></body></html>"""
+
+
 def build_html(df, csv_path, output_path, analysis_dir, metadata, args):
     """把清洗后的测量表组装成可独立打开的静态 HTML 面板。
 
@@ -1443,6 +1513,8 @@ def build_html(df, csv_path, output_path, analysis_dir, metadata, args):
     与偏振图片；``output_path`` 只用于页面内记录目标位置，本函数本身不写盘，
     而是返回完整 HTML 字符串供 :func:`main` 保存。
     """
+    if df.empty or ("properties_status" in df.columns and not df["properties_status"].eq("ok").any()):
+        return _build_empty_measurement_html(df, csv_path, metadata)
     setup_plot_style()
     generated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -1562,16 +1634,16 @@ def build_html(df, csv_path, output_path, analysis_dir, metadata, args):
     # 偏振状态提示条：有可靠 RM 用普通样式，没有则用 caution（金色）样式。
     if show_pol:
         seam_class = "seam"
-        pol_note = (
-            f"发现 {overview['reliable_rm']} 个达到显著性阈值（≥ {args.rm_significance_threshold:g}）的 RM；"
-            "偏振结果应结合对应 RM 图与误差单独复核。"
-        )
+        pol_note = _rm_status_note(df) + "偏振结果应结合对应 RM 图与误差单独复核。"
     else:
         seam_class = "seam caution"
-        pol_note = (
-            f"本次观测没有 RM 显著性达到阈值（≥ {args.rm_significance_threshold:g}）的 burst，"
-            "因此不展示偏振 / RM 图；结果表仍包含 linear_frac 和 circular_frac 字段。"
-        )
+        pol_note = _rm_status_note(df) + "当前偏振 / RM 面板为空；结果表保留各项状态与测量字段。"
+    if "properties_status" in df.columns:
+        valid_count = int(df["properties_status"].eq("ok").sum())
+        pol_note = f"有效强度测量 {valid_count} / {len(df)} 条。" + pol_note
+        if valid_count < len(df):
+            seam_class = "seam caution"
+            pol_note += "强度测量无效原因见明细表。"
 
     css = build_css()
 

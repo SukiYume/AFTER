@@ -2,6 +2,8 @@
 
 import sys
 import types
+import json
+from pathlib import Path
 from unittest import mock
 
 import h5py
@@ -463,5 +465,77 @@ class TestDetectionRfi:
         with h5py.File(path, "r") as h5:
             assert "bursts" not in h5.attrs
             assert "burst_rfi_mask" not in h5
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_cli_resumes_only_current_h5_and_reprocesses_rebuilt_product(monkeypatch, tmp_path, empty):
+    caldir = tmp_path / "cal"
+    caldir.mkdir()
+    h5_path = caldir / "burst_cal.h5"
+    model_path = tmp_path / "model.pth"
+    model_path.write_bytes(b"synthetic checkpoint identity")
+    outdir = tmp_path / "detections"
+    calls = []
+    regions = [] if empty else [dict(time_start=4, time_end=8, freq_start=0, freq_end=4)]
+
+    def rebuild(nsamp):
+        with h5py.File(h5_path, "w") as handle:
+            handle["data"] = np.zeros((4, nsamp, 8), dtype=np.float32)
+            handle["freq"] = np.linspace(1000, 1500, 8)
+
+    def infer(path, model, **kwargs):
+        del model
+        calls.append(path)
+        with h5py.File(path) as handle:
+            data = handle["data"][...]
+        RFI_CALLS.clear()
+        burst_detect.write_detection_results(path, data, regions)
+        plotdir = Path(kwargs["plot_dir"])
+        plotdir.mkdir(parents=True, exist_ok=True)
+        (plotdir / "burst_cal_det.png").write_bytes(b"review image")
+        return {"bursts": regions, "has_burst": bool(regions)}
+
+    rebuild(16)
+    monkeypatch.setattr(burst_detect, "load_yolo_model", lambda *args: object())
+    monkeypatch.setattr(burst_detect, "detect_one_file", infer)
+    argv = ["--mode", "auto", "--cal-dir", str(caldir), "--output-dir", str(outdir),
+            "--model-path", str(model_path)]
+    burst_detect.main(argv)
+    burst_detect.main(argv)
+    assert len(calls) == 1
+    rebuild(32)
+    burst_detect.main(argv)
+    assert len(calls) == 2
+    with h5py.File(h5_path) as handle:
+        assert json.loads(handle.attrs["bursts"]) == regions
+        assert handle["burst_rfi_mask"].shape == (32, 8)
+    ledger = json.loads((outdir / "detections.json").read_text())
+    assert ledger["burst_cal.h5"]["has_burst"] is bool(regions)
+    burst_detect.main([*argv, "--conf", "0.6"])
+    assert len(calls) == 3
+
+
+def test_cli_quit_counts_only_verified_current_files(monkeypatch, tmp_path, capsys):
+    caldir = tmp_path / "cal"
+    caldir.mkdir()
+    for name in ("a_cal.h5", "b_cal.h5"):
+        with h5py.File(caldir / name, "w"):
+            pass
+    outdir = tmp_path / "detections"
+    outdir.mkdir()
+    ledger_path = outdir / "detections.json"
+    ledger_path.write_text(json.dumps({
+        name: {"bursts": [], "has_burst": True}
+        for name in ("a_cal.h5", "b_cal.h5", "removed_cal.h5")
+    }), encoding="utf-8")
+    monkeypatch.setattr(burst_detect, "detect_one_file", lambda *args, **kwargs: None)
+
+    burst_detect.main([
+        "--mode", "manual", "--cal-dir", str(caldir), "--output-dir", str(outdir),
+    ])
+
+    assert "已处理 0/2 个文件，其中 0 个检测到爆发" in capsys.readouterr().out
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    assert "a_cal.h5" not in ledger
+    assert "b_cal.h5" in ledger
 
 # fmt: on

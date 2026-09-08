@@ -1,6 +1,7 @@
 # fmt: off
 
 import numpy as np
+import pytest
 
 from after import burst_properties
 
@@ -47,5 +48,60 @@ def test_bootstrap_is_reproducible_with_seed():
 
     assert first["flux_err"] == second["flux_err"]
     assert first["fluence_err"] == second["fluence_err"]
+
+@pytest.mark.parametrize("empty_selection", [True, False])
+def test_masked_burst_band_never_uses_signal_outside_the_label(empty_selection):
+    data = np.tile(np.array([-0.1, 0.1] * 16)[:, None], (1, 4))
+    data[14:18, 2:] += 10
+    noise = np.ones(32, dtype=bool)
+    noise[14:18] = False
+    masked = np.zeros_like(data, dtype=bool)
+    masked[:, :2] = True
+    result = burst_properties.calc_burst_properties(
+        data, np.linspace(1000, 1500, 4), 0.001, 60000,
+        dict(time_start=14, time_end=18, freq_start=0, freq_end=2),
+        noise, masked, np.zeros(4, dtype=bool) if empty_selection else None,
+    )
+    assert result["properties_status"] == "invalid"
+    assert result["valid_channel_count"] == 0
+    assert "有效通道" in result["properties_error_reason"]
+    assert np.isnan(result["fluence"])
+    assert np.isnan(result["flux_peak"])
+    assert np.isnan(result["toa_mjd"])
+
+
+@pytest.mark.parametrize("noise_kind", ["empty", "zero_variance", "all_nan"])
+def test_invalid_background_has_no_fabricated_measurement(noise_kind):
+    data = np.zeros((16, 4))
+    data[6:10] = 5
+    noise = np.ones(16, dtype=bool)
+    noise[6:10] = False
+    if noise_kind == "empty":
+        noise[:] = False
+    elif noise_kind == "all_nan":
+        data[noise] = np.nan
+    result = burst_properties.calc_burst_properties(
+        data, np.linspace(1000, 1500, 4), 0.001, 60000,
+        dict(time_start=6, time_end=10, freq_start=0, freq_end=4),
+        noise, np.zeros_like(data, dtype=bool), np.ones(4, dtype=bool),
+    )
+    assert result["properties_status"] == "invalid"
+    assert "背景" in result["properties_error_reason"]
+    assert np.isnan(result["snr"]) and np.isnan(result["fluence"])
+
+
+def test_known_fluence_keeps_saved_resolution_and_band_average():
+    profile = np.array([-0.2, 0.2, -0.2, 0.2, 2., 4., 2., -0.2, 0.2, -0.2, 0.2])
+    data = np.tile(profile[:, None], (1, 8))
+    noise = np.ones(len(profile), dtype=bool)
+    noise[4:7] = False
+    result = burst_properties.calc_burst_properties(
+        data, np.linspace(1000, 1500, 8), 0.0005, 60000,
+        dict(time_start=4, time_end=7, freq_start=0, freq_end=8),
+        noise, np.zeros_like(data, dtype=bool), np.ones(8, dtype=bool), n_boot=10,
+    )
+    assert result["properties_status"] == "ok"
+    assert result["fluence"] == pytest.approx(4.0)
+    assert result["flux_peak"] == pytest.approx(4.0)
 
 # fmt: on

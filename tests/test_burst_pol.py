@@ -68,4 +68,11 @@ def test_analyze_pol_uses_noncontiguous_boolean_time_gate(monkeypatch, tmp_path)
 
     np.testing.assert_array_equal(captured["samples"], np.array([2.0, 5.0]))
 
+def test_rm_states_separate_non_detection_boundary_and_invalid_search():
+    assert burst_pol.rm_measurement_status(25, 1, 10, -100, 100)[0] == "detected"
+    assert burst_pol.rm_measurement_status(25, np.nan, 2, -100, 100)[0] == "not_detected"
+    assert burst_pol.rm_measurement_status(-100, 1, 10, -100, 100)[0] == "boundary_peak"
+    assert burst_pol.rm_measurement_status(np.nan, np.nan, np.nan, -100, 100)[0] == "invalid"
+    assert burst_pol.rm_measurement_status(25, np.nan, 10, -100, 100)[0] == "invalid"
+
 # fmt: on

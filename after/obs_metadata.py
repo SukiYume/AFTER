@@ -18,15 +18,20 @@ import h5py
 import numpy as np
 
 # 这些字段既写入观测级摘要，也从每个 H5 独立读取，防止批处理中不同分组互相覆盖。
-_SUMMARY_FIELDS = (
-    "obs_start_mjd",
-    "nchan",
-    "time_reso",
-    "npol",
-    "beam",
-    "dm",
-    "segment_length",
+_OBSERVATION_FIELDS = (
+    "obs_duration_sec",
+    "obs_duration_method",
+    "raw_file_count",
+    "raw_first_file",
+    "raw_last_file",
+    "raw_data_path",
+    "raw_data_host",
+    "source_name",
+    "observation_date",
 )
+_SUMMARY_FIELDS = (
+    "obs_start_mjd", "nchan", "time_reso", "npol", "beam", "dm", "segment_length",
+) + _OBSERVATION_FIELDS
 
 
 def _json_scalar(value):
@@ -122,6 +127,19 @@ def build_obs_info(h5_files):
         }
         for record in records
     ]
+    observations = []
+    observation_fields = (
+        "source_name", "observation_date", "beam", "obs_start_mjd",
+        "obs_duration_sec", "obs_duration_method", "raw_file_count",
+        "raw_first_file", "raw_last_file", "raw_data_path", "raw_data_host",
+    )
+    for record in records:
+        if record["obs_duration_sec"] is not None:
+            observation = {field: record[field] for field in observation_fields}
+            if observation not in observations:
+                observations.append(observation)
+    if observations:
+        obs_info["observations"] = observations
     return obs_info
 
 
@@ -137,7 +155,19 @@ def write_obs_info_json(output_dir):
     if obs_info is None:
         return None
 
+    obs_info["output_data_path"] = str(output_path.resolve())
+
     json_path = output_path / "obs_info.json"
+    # 已有切片可通过独立元数据回填补全观测信息；重新汇总时保留这些已核实字段。
+    if json_path.exists() and obs_info["obs_duration_sec"] is None:
+        with json_path.open(encoding="utf-8") as stream:
+            previous = json.load(stream)
+        if previous.get("obs_start_mjd") == obs_info["obs_start_mjd"]:
+            for field in _OBSERVATION_FIELDS + (
+                "observations", "obs_metadata_status", "raw_data_path_candidates",
+            ):
+                if field in previous:
+                    obs_info[field] = previous[field]
     with json_path.open("w", encoding="utf-8") as stream:
         json.dump(obs_info, stream, indent=2, ensure_ascii=False, allow_nan=False)
     return json_path

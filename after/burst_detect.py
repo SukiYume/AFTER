@@ -39,6 +39,7 @@ from ultralytics.cfg import get_cfg
 from ultralytics.nn.tasks import DetectionModel
 
 from . import DEFAULT_DETECTOR_MODEL
+from .provenance import code_signature, dependency_versions, file_sha256, signature
 from .rfi import cal_rfi
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -57,6 +58,55 @@ class _ReviewState(TypedDict):
     command: str | None
     showing_model: bool
     user_boxes: list[tuple[tuple[float, float, float, float], Any, Any]]
+
+
+def detection_configuration(model_path, model_name, conf, rfi_fft, max_horizontal_aspect):
+    """记录影响检测及 RFI 写回的配置；auto/semi-auto 共用同一模型配置。"""
+    config = {
+        "model_name": model_name if model_path is not None else "manual",
+        "model_sha256": file_sha256(model_path) if model_path is not None else None,
+        "confidence": float(conf),
+        "rfi_fft": bool(rfi_fft),
+        "max_horizontal_aspect": float(max_horizontal_aspect),
+        "dependencies": dependency_versions("torch", "ultralytics", "numpy", "scipy", "h5py"),
+        "code_sha256": code_signature(__file__, os.path.join(os.path.dirname(__file__), "rfi.py")),
+    }
+    return config, signature(config)
+
+
+def detection_record_is_current(h5_path, record, config_signature):
+    """只有当前 H5、标注、RFI 产物与检测配置均一致时复用记录。"""
+    if not isinstance(record, dict) or record.get("config_signature") != config_signature:
+        return False
+    if record.get("h5_sha256") != file_sha256(h5_path):
+        return False
+    try:
+        with h5py.File(h5_path, "r") as handle:
+            if "bursts" not in handle.attrs or "burst_rfi_method" not in handle.attrs:
+                return False
+            regions = json.loads(handle.attrs["bursts"])
+            if regions != record.get("bursts") or bool(regions) != record.get("has_burst"):
+                return False
+            shape = handle["data"].shape
+            return (
+                len(shape) == 3 and shape[0] == 4
+                and "burst_rfi_mask" in handle
+                and handle["burst_rfi_mask"].shape == shape[1:]
+                and "burst_rfi_channel" in handle
+                and handle["burst_rfi_channel"].shape == (shape[2],)
+            )
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+
+
+def detection_record(h5_path, result, config, config_signature):
+    """在 H5 标注及 RFI 写回完成后记录文件内容版本。"""
+    return {
+        **result,
+        "configuration": config,
+        "config_signature": config_signature,
+        "h5_sha256": file_sha256(h5_path),
+    }
 
 
 def _find_reference_jpg(h5_path):
@@ -1096,7 +1146,8 @@ def detect_one_file(
     }
 
 
-if __name__ == "__main__":
+def main(argv=None):
+    """执行检测并逐文件保存可验证的恢复记录。"""
     parser = argparse.ArgumentParser(description="YOLO 爆发检测")
     parser.add_argument("--cal-dir", default="./cal/", help="定标 h5 文件目录")
     parser.add_argument(
@@ -1125,7 +1176,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--rfi-fft", action="store_true", help="检测确认后写入 H5 的 RFI 改用 FFT 法"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.max_horizontal_aspect <= 0:
         parser.error("--max-horizontal-aspect 必须大于 0")
     if args.output_dir is None:
@@ -1157,21 +1208,34 @@ if __name__ == "__main__":
     plot_dir = os.path.join(args.output_dir, "plots")
     det_path = os.path.join(args.output_dir, "detections.json")
 
-    # detections.json 记录已处理文件；键使用相对 cal_dir 的路径，可区分子目录中的
-    # 同名 H5。空 burst 列表同样表示该文件已经完成复核。
+    # 文件内容与配置共同决定记录是否仍有效。空 burst 列表同样可以完成复核。
+    config, config_signature = detection_configuration(
+        args.model_path if args.mode != "manual" else None,
+        args.model_name, args.conf, args.rfi_fft, args.max_horizontal_aspect,
+    )
     detections = {}
     if os.path.exists(det_path):
         with open(det_path) as f:
             detections = json.load(f)
-        print(f"  已载入 {len(detections)} 条历史记录, 已处理的文件会跳过")
+        print(f"  已载入 {len(detections)} 条历史记录，将核对 H5 和检测配置")
 
     quit_requested = False
+    verified_keys = set()
     for h5_path in h5_files:
         fname      = os.path.basename(h5_path)
         record_key = os.path.relpath(h5_path, args.cal_dir).replace(os.sep, "/")
-        if record_key in detections:
-            print(f"  [{fname}] 跳过 (detections.json 中已存在)")
+        expected_plot = os.path.join(plot_dir, os.path.splitext(fname)[0] + "_det.png")
+        if (
+            detection_record_is_current(h5_path, detections.get(record_key), config_signature)
+            and os.path.isfile(expected_plot)
+        ):
+            verified_keys.add(record_key)
+            print(f"  [{fname}] 跳过 (当前 H5、标注和配置已核验)")
             continue
+        if record_key in detections:
+            print(f"  [{fname}] 重新检测 (历史记录已失效或缺少版本信息)")
+            # 当前文件退出复核时，历史标签也应保持失效状态。
+            detections.pop(record_key)
         result = detect_one_file(
             h5_path,
             model,
@@ -1184,14 +1248,18 @@ if __name__ == "__main__":
         if result is None:
             quit_requested = True
             break
-        detections[record_key] = result
+        detections[record_key] = detection_record(h5_path, result, config, config_signature)
+        verified_keys.add(record_key)
         # 每文件落盘一次, 中途中断 / Ctrl+C 不会丢已经标好的进度
         temp_det_path          = det_path + ".tmp"
         with open(temp_det_path, "w") as f:
             json.dump(detections, f, indent=2)
         os.replace(temp_det_path, det_path)
 
-    n_with = sum(1 for value in detections.values() if value["has_burst"])
+    n_done = len(verified_keys)
+    n_with = sum(
+        bool(detections[key]["has_burst"]) for key in verified_keys
+    )
     if quit_requested:
         # 当前文件不记为已处理，下次从它继续。
         temp_det_path = det_path + ".tmp"
@@ -1200,11 +1268,14 @@ if __name__ == "__main__":
         os.replace(temp_det_path, det_path)
         print(f"\n[退出] 当前进度已保存: {det_path}")
         print(
-            f"已处理 {len(detections)}/{len(h5_files)} 个文件，"
+            f"已处理 {n_done}/{len(h5_files)} 个文件，"
             f"其中 {n_with} 个检测到爆发"
         )
     else:
         print(f"[OK] 检测结果已保存: {det_path}")
-        print(f"\n完成: {n_with}/{len(detections)} 个文件检测到爆发")
+        print(f"\n完成: {n_with}/{len(h5_files)} 个文件检测到爆发")
+
+if __name__ == "__main__":
+    main()
 
 # fmt: on

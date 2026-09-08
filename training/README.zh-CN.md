@@ -2,9 +2,7 @@
 
 [English](README.md)
 
-本目录训练 [`after/burst_detect.py`](../after/burst_detect.py) 使用的 YOLO burst
-定位模型。`after/` 包负责在定标观测上推理和人工复核；`training/` 负责训练数据读取、
-模型训练、验证和预览。
+本目录训练 [`after/burst_detect.py`](../after/burst_detect.py) 使用的 YOLO burst 定位模型。`after/` 包负责在定标观测上推理和人工复核；`training/` 负责训练数据读取、模型训练、验证和预览。
 
 先完成[主 README 的安装](../README.zh-CN.md#安装)，再从仓库根目录安装训练附加依赖：
 
@@ -26,18 +24,13 @@ python -m pip install -r requirements-training.txt
 
 ## 生产 checkpoint
 
-当前部署模型为
-[`../models/best_model_yolo11n_ema.pth`](../models/best_model_yolo11n_ema.pth)。
-已核验的 SHA-256 和运行命令由[主 README](../README.zh-CN.md#模型与运行结果)统一维护。
+仓库自带模型为 [`../models/best_model_yolo11n_ema.pth`](../models/best_model_yolo11n_ema.pth)。已核验的 SHA-256 由[主 README](../README.zh-CN.md#模型与运行结果)维护，推理示例见[检测并复核](../README.zh-CN.md#3-检测并复核-burst-区域)。
 
-仓库跟踪的 `logs/logs_yolo11n_multi_hard/logs_yolo11n.json` 记录了当前生产模型的
-历史训练。该次训练使用旧版帧级 validation 切分；当前代码按 `original_date` 分组，
-比较新 checkpoint 时使用当前日期分组结果。
+仓库跟踪的 `logs/logs_yolo11n_multi_hard/logs_yolo11n.json` 记录了使用帧级 validation 切分的一次历史训练。当前代码按 `original_date` 分组；比较 checkpoint 时使用相同的日期分组验证集和独立观测。
 
 ## 数据契约
 
-把训练 H5 放到 `training/data/`，或通过 `--data-path`、`DATA_PATH` 指定其他目录。
-每个 H5 提供：
+把训练 H5 放到 `training/data/`，或通过 `--data-path`、`DATA_PATH` 指定其他目录。每个 H5 提供：
 
 - `images`：`(N, 512, 512)`，存储顺序为 `(time, frequency)`；
 - `annotations`：`(image_idx, x_freq, y_time, w_freq, h_time)`；
@@ -53,6 +46,7 @@ python -m pip install -r requirements-training.txt
 python training/yolo_train.py yolo11n \
   --data-path /path/to/training_h5 \
   --device 0 \
+  --log-dir /path/to/training_run \
   --epochs 100 \
   --batch-size 64
 ```
@@ -61,6 +55,7 @@ Bash wrapper 通过环境变量暴露相同的常用设置：
 
 ```bash
 DATA_PATH=/path/to/training_h5 \
+LOG_DIR=/path/to/training_run \
 BATCH_SIZE=64 \
 EPOCHS=100 \
 bash training/train.sh "0" yolo11n
@@ -81,6 +76,4 @@ python training/yolo_infer.py yolo11n \
   --end 30
 ```
 
-根据当前 validation、独立观测检查和端到端 detection 表现选择生产候选。把选定的 EMA
-checkpoint 复制为 `models/best_model_yolo11n_ema.pth`，同步更新两个主 README 中的
-哈希，并重新执行仓库自检。
+根据当前 validation、独立观测检查和端到端 detection 表现选择生产候选。把选定的 EMA checkpoint 复制为 `models/best_model_yolo11n_ema.pth`，同步更新两个主 README 中的哈希，并重新执行仓库自检。

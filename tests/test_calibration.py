@@ -289,4 +289,43 @@ def test_calibration_rejects_downsampling_larger_than_data(
             **downsampling,
         )
 
+@pytest.mark.parametrize("change", ["ra", "dec", "beam", "cal_fits", "cal_npz", "rfi", "source", "noise", "tcal"])
+def test_calibration_reruns_when_scientific_inputs_change(monkeypatch, tmp_path, change):
+    input_path = _write_cut_h5(tmp_path / "FRBTEST.h5")
+    output_dir = tmp_path / "cal"
+    calls = []
+
+    def calibrator(data, *args):
+        calls.append(data.copy())
+        return np.zeros((4, data.shape[0], data.shape[2]), dtype=np.float32)
+
+    _stub_calibration_dependencies(monkeypatch, 4, calibrator)
+    arguments = [str(input_path), str(output_dir), np.ones((2, 4)), np.ones((2, 4)),
+                 "00h00m00s", "00d00m00s", 1, "/cal/M01_0001.fits", "/cal/tcal.npz"]
+    calibration.process_one_burst(*arguments)
+    calibration.process_one_burst(*arguments)
+    assert len(calls) == 1
+    options = {}
+    positions = {"ra": (4, "01h00m00s"), "dec": (5, "01d00m00s"), "beam": (6, 2),
+                 "cal_fits": (7, "/other/M01_0001.fits"), "cal_npz": (8, "/other/tcal.npz")}
+    if change in positions:
+        index, value = positions[change]
+        arguments[index] = value
+    elif change == "rfi":
+        options["rfi_fft"] = False
+    elif change == "source":
+        with h5py.File(input_path, "r+") as handle:
+            handle["data"][0, 0, 0] = 20
+    elif change == "noise":
+        arguments[2] *= 2
+    else:
+        arguments[3] *= 2
+    calibration.process_one_burst(*arguments, **options)
+    assert len(calls) == 2
+    with h5py.File(output_dir / "FRBTEST_cal.h5") as handle:
+        assert handle.attrs["ra"] == arguments[4]
+        assert handle.attrs["dec"] == arguments[5]
+        assert handle.attrs["calibration_beam"] == arguments[6]
+        assert handle.attrs["calibration_npz"] == Path(arguments[8]).name
+
 # fmt: on

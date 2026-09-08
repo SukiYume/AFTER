@@ -6,20 +6,9 @@
 
 从已确认 burst TOA 到可复核的 FAST FRB 定标测量
 
-[![AFTER](https://img.shields.io/badge/FAST%20FRB-AFTER-1f6feb)](https://github.com/SukiYume/AFTER)
-[![GitHub Stars](https://img.shields.io/github/stars/SukiYume/AFTER.svg?label=Stars&logo=github)](https://github.com/SukiYume/AFTER)
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Codex Skill](https://img.shields.io/badge/Codex%20Skill-%E5%B7%B2%E5%8C%85%E5%90%AB-2ea44f)](skills/fast-frb-observation-processing/SKILL.md)
-[![Related](https://img.shields.io/badge/Search-DRAFTS-da282a)](https://github.com/SukiYume/DRAFTS)
+[![AFTER](https://img.shields.io/badge/FAST%20FRB-AFTER-1f6feb)](https://github.com/SukiYume/AFTER) [![GitHub Stars](https://img.shields.io/github/stars/SukiYume/AFTER.svg?label=Stars&logo=github)](https://github.com/SukiYume/AFTER) [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Codex Skill](https://img.shields.io/badge/Codex%20Skill-%E5%B7%B2%E5%8C%85%E5%90%AB-2ea44f)](skills/fast-frb-observation-processing/SKILL.md) [![Related](https://img.shields.io/badge/Search-DRAFTS-da282a)](https://github.com/SukiYume/DRAFTS)
 
-[项目概览](#项目概览) ·
-[处理流程](#after-处理流程) ·
-[安装](#安装) ·
-[Agent 一句话安装](#agent-一句话安装) ·
-[快速开始](#快速开始) ·
-[数据契约](#数据契约) ·
-[English](README.md)
+[项目概览](#项目概览) · [Agent 一句话安装](#agent-一句话安装) · [安装](#安装) · [处理流程](#after-处理流程) · [快速开始](#快速开始) · [数据契约](#数据契约) · [English](README.md)
 
 </div>
 
@@ -27,93 +16,19 @@
 
 ## 项目概览
 
-**AFTER** 是一套 **AI-assisted FAST Transient End-to-end Reduction**
-工作流，负责 FAST 快速射电暴（FRB）的搜索后处理。上游搜索程序或观测者提供已确认的
-候选 TOA 和基本观测信息后，AFTER 将其转换为定标 H5、经过复核的 burst 区域、
-物理量测量、诊断图、结果表，以及可选的 HTML 观测面板。
+**AFTER** 是一套 **AI-assisted FAST Transient End-to-end Reduction** 工作流，用于 FAST 快速射电暴（FRB）的搜索后处理。观测者或上游搜索程序提供已确认的到达时间（TOA）和观测信息，AFTER 据此生成定标 H5、经过复核的 burst 区域、物理量测量、诊断图，以及可选的 HTML 观测面板。
 
-AFTER 覆盖候选发现之后的完整科学处理链：
+AFTER 支持批量处理和交互复核，可以从原始 FITS、未定标 H5、定标 H5 或已有分析结果表开始。它与负责搜索瞬变候选的 [DRAFTS](https://github.com/SukiYume/DRAFTS) 衔接。
 
-1. 从原始 FAST FITS 中裁切以 burst 为中心的数据；
-2. 完成流量和偏振定标，生成 Stokes I/Q/U/V；
-3. 使用 AI 模型提出 burst 区域；
-4. 由用户检查、接受或修正自动标记；
-5. 测量 TOA、DM、RM、flux、fluence、width、bandwidth、SNR 和偏振；
-6. 导出可复核的表格、诊断图和观测面板。
+## Agent 一句话安装
 
-AFTER 与 DRAFTS 组成连续流程：DRAFTS 负责找到 transient candidates，AFTER
-负责对已确认的 FAST burst 做定标、
-测量和出表。
+AFTER 自带一份可供 Codex 和其他能够读取仓库的 coding agent 使用的操作协议。把下面这段指令发给 agent：
 
-### AFTER 的特点
-
-- **端到端搜索后处理**：从 TOA 列表一直处理到科学结果表；
-- **入口灵活**：可以从原始 FITS、未定标 H5、定标 H5 或已标注 H5 开始；
-- **FAST 流量与偏振定标**：结合 beam gain 和噪声管定标数据；
-- **AI 辅助、人工确认**：自动框必须经过复核后才进入物理量测量；
-- **明确的数据契约**：裁切、定标、标注和分析产物都有固定字段约定；
-- **批量与交互兼顾**：既能处理大批次观测，也支持逐文件人工修正；
-- **Codex skill 支持**：可由 agent 协助安装、自检、分阶段运行和交接复核。
-
-## AFTER 处理流程
-
-```mermaid
-flowchart LR
-    A["原始 FAST FITS<br/>+ 已确认 TOA / DM"] --> B["裁切<br/>burst-centered H5"]
-    B --> C["定标<br/>Stokes I/Q/U/V"]
-    C --> D["AI 检测<br/>候选 burst 区域"]
-    D --> E{"人工复核"}
-    E -->|"接受 / 修正"| F["H5 attrs['bursts']"]
-    F --> G["分析<br/>DM / RM / flux / fluence / polarization"]
-    G --> H["burst_results.csv<br/>诊断图"]
-    H --> I["可选 HTML 面板"]
+```text
+请按首次用户的方式从 https://github.com/SukiYume/AFTER.git 安装 AFTER。克隆后执行 README 的“安装”和“安装后自检”，安装仓库自带的 fast-frb-observation-processing skill，将 DATA_PROCESSING_ROOT 持久化为仓库根目录的绝对路径，并在处理观测数据前逐项报告自检结果。
 ```
 
-AFTER 可以从已有的最早产物继续，不要求每次都从原始 FITS 开始：
-
-| 起点 | 必需输入 | AFTER 后续动作 |
-|---|---|---|
-| 原始 FAST FITS | FITS 目录、源名、日期、beam、DM、已确认 TOA 秒数 | 裁切、定标、检测、复核、分析、出表 |
-| 未定标 H5 | `.h5`、匹配的 `_0001.fits`、RA/DEC、定标参考 | 定标、检测、复核、分析、出表 |
-| 定标 H5 | `*_cal.h5`、检测模型、输出目录 | 检测、复核、分析、出表 |
-| 已标注定标 H5 | 带 H5 attr `bursts` 的 `*_cal.h5` | 检查标记、分析、出表、生成面板 |
-| 分析结果表 | `burst_results.csv` 和可选诊断图目录 | 生成或刷新观测面板 |
-
-### 两条科学处理底线
-
-1. **使用观测者确认或上游搜索给出的 TOA 秒数。** 每次 burst 裁切以此为准。
-2. **测量前复核自动 burst 框。** analysis 使用 H5 中已接受的区域。
-
-## 仓库结构
-
-| 路径 | 在 AFTER 中的职责 |
-|---|---|
-| [`after/`](after/) | 可导入的单观测处理包；从仓库根目录使用 `python -m after.<模块>` 运行入口。 |
-| [`calibration.py`](calibration.py) 与 [`cut_burst_data.py`](cut_burst_data.py) | 提供 `python calibration.py` 和 `python cut_burst_data.py` 直接命令的根入口。 |
-| [`after/cut_burst_data.py`](after/cut_burst_data.py) | 根据 TOA、DM 和 beam 从原始 FAST FITS 裁切 burst-centered H5。 |
-| [`after/calibration.py`](after/calibration.py) 与 [`after/calibration_noise.py`](after/calibration_noise.py) | 流量/偏振和噪声管定标、下采样、RFI mask 与定标 H5 输出。 |
-| [`after/burst_detect.py`](after/burst_detect.py) | 自动、半自动或手工标记 burst 区域，写入 H5 `attrs["bursts"]`。 |
-| [`after/burst_analysis.py`](after/burst_analysis.py) | 测量 DM、RM、偏振、flux、fluence、width、bandwidth 和 SNR。 |
-| [`after/burst_sync_rm.py`](after/burst_sync_rm.py) | 从多个已标记的定标 H5 burst 成分合并搜索共同 RM。 |
-| [`after/burst_dashboard.py`](after/burst_dashboard.py) | 从 `burst_results.csv` 生成单文件 HTML 观测面板；联网时加载 Google Fonts。 |
-| [`after/burst_dm.py`](after/burst_dm.py)、[`after/burst_pol.py`](after/burst_pol.py) 与 [`after/burst_properties.py`](after/burst_properties.py) | analysis 使用的科学测量模块。 |
-| [`after/rfi.py`](after/rfi.py)、[`after/obs_metadata.py`](after/obs_metadata.py) 与 [`after/zenith_angle.py`](after/zenith_angle.py) | 共用的 RFI、观测元数据和 FAST beam gain 工具。 |
-| [`gain_para.csv`](gain_para.csv) | FAST beam gain 参数。 |
-| [`highcal_20201014_psr_tny.npz`](highcal_20201014_psr_tny.npz) | 默认噪声管定标参考。 |
-| [`models/`](models/) | 当前生产使用的 burst-region detector checkpoint。 |
-| [`training/`](training/README.zh-CN.md) | 生产 burst detector 的训练、验证和预览代码。 |
-| [`batch_processing/`](batch_processing/README.zh-CN.md) | 批量裁切、长周期候选裁切、旧 FITS 转换和批量定标。 |
-| [`tests/`](tests/) | 覆盖定标、检测、RM 分析和 dashboard 的回归测试。 |
-| [`skills/fast-frb-observation-processing/`](skills/fast-frb-observation-processing/) | Codex 使用 AFTER 的操作协议。 |
-| [`requirements.txt`](requirements.txt) | Python 依赖清单。 |
-| [`requirements-training.txt`](requirements-training.txt) | detector 训练所需的附加依赖。 |
-
-仓库自带的运行资源由 [`after/__init__.py`](after/__init__.py) 根据仓库位置解析，
-因此资源查找与执行命令时的工作目录无关。
-
-两个根入口转发到 `after` 包。单观测配置常量放在 `after/calibration.py` 或
-`after/cut_burst_data.py` 中；配置后可使用根命令或对应的
-`python -m after.<模块>` 命令。
+下一节也提供了手动安装所需的命令。
 
 ## 安装
 
@@ -122,12 +37,10 @@ AFTER 可以从已有的最早产物继续，不要求每次都从原始 FITS �
 克隆 AFTER 前需要准备：
 
 - [Git](https://git-scm.com/downloads)；
-- 带 `venv` 和 `pip` 的 64 位 [Python](https://www.python.org/downloads/)
-  3.10 或更高版本；
+- 带 `venv` 和 `pip` 的 64 位 [Python](https://www.python.org/downloads/) 3.10 或更高版本；
 - 安装期间能够访问 GitHub 和 Python 软件包索引的网络。
 
-AFTER 支持 CPU 运行；只有需要加速 detection 时才需要匹配硬件的 GPU 版 PyTorch。
-先确认新系统可以执行：
+AFTER 支持 CPU 运行；只有需要加速 detection 时才需要匹配硬件的 GPU 版 PyTorch。先确认新系统可以执行：
 
 ```text
 git --version
@@ -161,13 +74,9 @@ python -m pip install -U pip
 python -m pip install -r requirements.txt
 ```
 
-需要 NVIDIA CUDA 或 AMD ROCm 加速时，先在
-[PyTorch 官方安装页面](https://pytorch.org/get-started/locally/)根据操作系统和计算
-平台生成并执行 `torch`、`torchvision` 安装命令，再执行同一条 requirements 命令。
-`requirements.txt` 中未限定版本的 `torch` 条目会保留已经选好的硬件版本。
+需要 NVIDIA CUDA 或 AMD ROCm 加速时，先在 [PyTorch 官方安装页面](https://pytorch.org/get-started/locally/)根据操作系统和计算平台生成并执行 `torch`、`torchvision` 安装命令，再执行同一条 requirements 命令。`requirements.txt` 中未限定版本的 `torch` 条目会保留已经选好的硬件版本。
 
-完整 Git clone 已包含默认 detector checkpoint、噪声管定标参考和 beam gain 表，
-不需要 Git LFS，也不需要另行下载模型。
+Git clone 包含默认检测模型、噪声管定标参考和 beam gain 表，这些资源作为普通仓库文件随代码下载。
 
 ### 安装后自检
 
@@ -179,6 +88,7 @@ python -m compileall -q after batch_processing tests calibration.py cut_burst_da
 python -c "from calibration import process_one_burst; from cut_burst_data import cut_one_burst; print('compatibility imports OK')"
 python batch_processing/batch_cut_burst_data.py --help
 python batch_processing/batch_cut_selected_long_period.py --help
+python batch_processing/cut_burst_fits.py --help
 python batch_processing/fits_to_h5.py --help
 python batch_processing/batch_calibration.py --help
 python -m after.burst_detect --help
@@ -188,76 +98,76 @@ python -m after.burst_dashboard --help
 python -m pytest -q
 ```
 
-## Agent 一句话安装
+### 安装 Codex skill
 
-AFTER 自带一份可供 Codex 和其他能够读取仓库的 coding agent 使用的操作协议。把下面这
-一整句直接发给 agent：
+Codex 从 `~/.agents/skills` 发现用户级 skill，目录约定见[官方自定义指南](https://learn.chatgpt.com/docs/customization/overview)。从 AFTER 仓库根目录复制完整 skill 文件夹，其中包含参考文档和 agent 配置。
 
-```text
-请按首次用户的方式从 https://github.com/SukiYume/AFTER.git 安装 AFTER。克隆后执行 README 的“安装”和“安装后自检”，安装仓库自带的 fast-frb-observation-processing skill，将 DATA_PROCESSING_ROOT 持久化为仓库根目录的绝对路径，并在处理观测数据前逐项报告自检结果。
-```
-
-Codex 使用的 skill 位于：
-
-```text
-skills/fast-frb-observation-processing/
-```
-
-Bash 手动安装：
+Bash：
 
 ```bash
-mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
-cp -R skills/fast-frb-observation-processing \
-  "${CODEX_HOME:-$HOME/.codex}/skills/"
+mkdir -p "$HOME/.agents/skills"
+cp -R skills/fast-frb-observation-processing "$HOME/.agents/skills/"
 export DATA_PROCESSING_ROOT="$(pwd -P)"
-test -f "${CODEX_HOME:-$HOME/.codex}/skills/fast-frb-observation-processing/SKILL.md"
-test -f "${CODEX_HOME:-$HOME/.codex}/skills/fast-frb-observation-processing/agents/openai.yaml"
+test -f "$HOME/.agents/skills/fast-frb-observation-processing/SKILL.md"
+test -f "$HOME/.agents/skills/fast-frb-observation-processing/agents/openai.yaml"
 ```
 
 Windows PowerShell：
 
 ```powershell
-$codexRoot = if ($env:CODEX_HOME) {
-    $env:CODEX_HOME
-} else {
-    Join-Path $HOME ".codex"
-}
-New-Item -ItemType Directory -Force (Join-Path $codexRoot "skills") | Out-Null
-Copy-Item -Recurse -Force `
-  .\skills\fast-frb-observation-processing `
-  (Join-Path $codexRoot "skills")
+$afterSkillRoot = Join-Path $HOME ".agents\skills"
+New-Item -ItemType Directory -Force $afterSkillRoot | Out-Null
+Copy-Item -Recurse -Force .\skills\fast-frb-observation-processing $afterSkillRoot
 $afterRepoRoot = (Get-Location).Path
 $env:DATA_PROCESSING_ROOT = $afterRepoRoot
 [Environment]::SetEnvironmentVariable("DATA_PROCESSING_ROOT", $afterRepoRoot, "User")
-Test-Path (Join-Path $codexRoot "skills\fast-frb-observation-processing\SKILL.md")
-Test-Path (Join-Path $codexRoot "skills\fast-frb-observation-processing\agents\openai.yaml")
+Test-Path (Join-Path $afterSkillRoot "fast-frb-observation-processing\SKILL.md")
+Test-Path (Join-Path $afterSkillRoot "fast-frb-observation-processing\agents\openai.yaml")
 ```
 
-Bash 用户可把 `export DATA_PROCESSING_ROOT="/absolute/path/to/AFTER"` 添加到 shell
-profile，使后续会话也能定位仓库。这个变量用于帮助 agent 找到 checkout；AFTER
-代码仍然根据自身源码位置解析随仓库提供的资源。
+Bash 用户可把 `export DATA_PROCESSING_ROOT="/absolute/path/to/AFTER"` 添加到 shell profile，使后续会话也能定位仓库。这个变量帮助 agent 找到 checkout；AFTER 根据自身源码位置解析随仓库提供的资源。
 
-复制完成后应新建一个 Codex 任务，让安装好的 skill 被自动发现。本次安装任务中，
-agent 应直接读取复制后的 `SKILL.md` 并完成自检。如果需要 Codex 继承刚写入系统的
-`DATA_PROCESSING_ROOT`，还应重启 Codex 应用或 CLI。
+复制完成后，新建 Codex 任务即可发现已安装的 skill。安装过程中，agent 可以直接读取复制后的 `SKILL.md` 并完成自检。重启 Codex 应用或 CLI 后，进程会继承刚持久化到操作系统的 `DATA_PROCESSING_ROOT`。
+
+## AFTER 处理流程
+
+```mermaid
+flowchart LR
+    A["原始 FAST FITS<br/>+ 已确认 TOA / DM"] --> B["裁切<br/>burst-centered H5"]
+    B --> C["定标<br/>Stokes I/Q/U/V"]
+    C --> D["AI 检测<br/>候选 burst 区域"]
+    D --> E{"人工复核"}
+    E -->|"接受 / 修正"| F["H5 attrs['bursts']"]
+    F --> G["分析<br/>DM / RM / flux / fluence / polarization"]
+    G --> H["burst_results.csv<br/>诊断图"]
+    H --> I["可选 HTML 面板"]
+```
+
+根据已有产物选择起点：
+
+| 起点 | 必需输入 | AFTER 后续动作 |
+|---|---|---|
+| 原始 FAST FITS | FITS 目录、源名、日期、beam、DM、已确认 TOA 秒数 | 裁切、定标、检测、复核、分析、出表 |
+| 未定标 H5 | `.h5`、匹配的 `_0001.fits`、RA/DEC、定标参考 | 定标、检测、复核、分析、出表 |
+| 定标 H5 | `*_cal.h5`、检测模型、输出目录 | 检测、复核、分析、出表 |
+| 已标注定标 H5 | 带 H5 attr `bursts` 的 `*_cal.h5` | 检查标记、分析、出表、生成面板 |
+| 分析结果表 | `burst_results.csv` 和可选诊断图目录 | 生成或刷新观测面板 |
+
+裁切使用观测者确认或上游搜索给出的 TOA 秒数，物理量测量前先复核检测区域。分析阶段读取 H5 `attrs["bursts"]` 中已接受的标注。
 
 ## 快速开始
 
-以下命令都应在仓库根目录执行。示例只使用通用路径，请把 `/path/to/...` 替换为自己的
-工作站或计算节点路径。
-
-四个批处理入口的输入表格式、输出布局和重跑参数集中记录在
-[`batch_processing/README.zh-CN.md`](batch_processing/README.zh-CN.md)。
+以下命令从仓库根目录执行。处理示例采用 Bash 续行语法；PowerShell 用户可将每条命令写成一行，或使用 PowerShell 续行语法。把 `/path/to/...`、`FRBXXXX` 和 `YYYYMMDD` 替换为实际路径、源名和观测日期。示例按同一个源串联裁切、定标、分析和观测面板。
 
 ### 1. 裁切原始 FAST FITS
 
-使用单观测常量配置时，先编辑 `after/cut_burst_data.py` 底部的配置区，然后运行：
+从 [`batch_processing/Burst.example.txt`](batch_processing/Burst.example.txt) 创建空白字符分隔的 TOA 表：
 
-```bash
-python cut_burst_data.py
+```text
+base project name date beam dm time
 ```
 
-批量入口：
+每行对应的原始数据目录为 `/<base>/<project>/<name>/<date>/`。`time` 是相对观测起点的已确认 TOA 秒数，消色散参考频率为所用频率轴的最高频率。完整列定义见[批处理输入表](batch_processing/README.zh-CN.md#输入表)。
 
 ```bash
 python batch_processing/batch_cut_burst_data.py \
@@ -268,62 +178,21 @@ python batch_processing/batch_cut_burst_data.py \
   --workers 8
 ```
 
-可复制 [`batch_processing/Burst.example.txt`](batch_processing/Burst.example.txt)，
-或创建带下列表头的空白字符分隔文件：
+产物位于 `<output-root>/<date>/`，包含裁切 H5、定标所需的第一个匹配 beam FITS 和 `obs_info.json`。批处理默认裁切 `65536` 点。处理单次观测时，编辑 `after/cut_burst_data.py` 底部配置区，再运行 `python cut_burst_data.py`；这个入口的默认切片长度为 `4096` 点。
+
+Agent 流程的切片 TOA 保留两位小数，并保存原始候选图到最终切片的对应关系。近邻复核阈值为 `T_merge = 0.90 * segment_length * TBIN`：`49.152 us` 下的 `4096` 点对应 `201.33 ms` 切片和约 `0.18 s` 阈值。按实际采样间隔和切片长度重算阈值，并检查舍入后的中点能否保留信号与背景覆盖。
+
+其他裁切入口见批处理文档：[逐事件窗口长度](batch_processing/README.zh-CN.md#2-裁切逐事件长窗口)、[旧版 burst FITS 重建或转换](batch_processing/README.zh-CN.md#3-重建或转换旧版-burst-fits)。
+
+### 2. 定标
+
+准备空白字符分隔的源表，列顺序如下。源名应与 `--root-dir` 下的目录名一致。
 
 ```text
-base project name date beam dm time
+FRB_name DM RA DEC
 ```
 
-脚本按原始数据路径、日期、beam 和 DM 分组，复制定标所需的第一个匹配 beam FITS，
-逐个裁切已提供的 TOA，并写出 `obs_info.json`。若同一日期目录混有不同 beam、DM 或
-segment length，顶层字段会写成列表，每个 burst 条目也保留自身取值。
-
-带逐行 segment length 的长周期候选：
-
-```bash
-python batch_processing/batch_cut_selected_long_period.py \
-  --plan-txt /path/to/catalogs/Selected_LongPeriod_Burst.txt \
-  --output-root /path/to/after_runs/long_period_cut \
-  --workers 8
-```
-
-### 2. 转换旧版 burst FITS
-
-旧 burst cut 需要转为当前 H5 schema 时：
-
-```bash
-python batch_processing/fits_to_h5.py \
-  --asd-root /path/to/legacy_burst_data \
-  --output-root /path/to/after_runs/cut \
-  --catalog-dir /path/to/catalogs
-```
-
-脚本会复制匹配的 `_0001.fits` 定标文件，并写出与 `after.cut_burst_data` 兼容的 H5。
-
-### 3. 定标
-
-使用单观测常量配置时，先编辑 `after/calibration.py` 底部的 `BURST_DIR`、
-`OUTPUT_DIR`、RA/DEC、分辨率和进程数，然后运行：
-
-```bash
-python calibration.py
-```
-
-默认 `CAL_NPZ` 已经指向仓库根目录的 `highcal_20201014_psr_tny.npz`。
-
-定标同时支持 `NPOL=2` 和 `NPOL=4`。两路数据按 `AA/BB` 计算 Stokes I，自动
-跳过需要交叉项的四路噪声管诊断；后续仍会完成 burst 检测、流量、fluence、DM
-等 Stokes-I 分析，并把 RM/偏振状态记为 `unavailable`。四路流程保持 I/Q/U/V
-定标和偏振分析不变。
-
-噪声管周期由用户显式指定，不从 FITS 头自动判断。批处理默认
-`--noise-period-s 0.2`；应传入观测采用的名义设置，例如 `0.1`、`0.4`、`1`
-或 `2`。只要周期至少覆盖两个采样点，并且定标 FITS 至少包含一个完整周期，
-代码就不限制具体的正周期值。直接运行 `python calibration.py` 时，把
-`after/calibration.py` 底部的
-`NOISE_PERIOD_S` 改成对应的 FAST 名义设置。只需提供总周期；折叠功率轮廓会
-自动识别 On/Off 相位、持续时间和占空比，也支持非 50% 占空比。
+噪声管周期使用观测采用的名义设置。批处理默认值为 `0.2` 秒，其他 FAST 设置包括 `0.1`、`0.4`、`1` 和 `2` 秒。折叠要求每周期至少覆盖两个采样点，定标 FITS 至少包含一个完整周期。折叠功率轮廓自动识别 On/Off 相位、持续时间和占空比，也支持非 50% 占空比。
 
 ```bash
 python batch_processing/batch_calibration.py \
@@ -335,64 +204,37 @@ python batch_processing/batch_calibration.py \
   --workers 8
 ```
 
-定标目录表格式：
+输出位于 `<cal-root>/<FRB>/<date>/`。每个 beam 都需要输入日期目录中匹配的 `Mxx..._0001.fits`。[批量定标文档](batch_processing/README.zh-CN.md#4-批量流量与偏振定标)说明了同日回退和分辨率控制。默认分辨率适合目视检查；`--down-time 1` 保留原始时间分辨率，`--down-freq 1` 保留原始频率通道。批处理默认启用 FFT RFI，`--no-rfi-fft` 选择熵方法。
 
-```text
-FRB_name DM RA DEC
-```
+处理单次观测时，编辑 `after/calibration.py` 中的 `BURST_DIR`、`OUTPUT_DIR`、RA/DEC、`NOISE_PERIOD_S`、分辨率和进程数，再运行 `python calibration.py`。
 
-常用保存分辨率：
+`NPOL=2` 使用 AA/BB 完成 Stokes-I 定标、检测、流量、fluence 和 DM 分析，RM 与偏振状态记为 `unavailable`。`NPOL=4` 支持完整 I/Q/U/V 定标和偏振分析。存储与复用规则见[定标 H5 数据契约](#定标-h5)。
 
-- 不传 `--down-time` 和 `--down-freq`：自动选择适合画图的分辨率；
-- `--down-time 1`：保留原始时间分辨率，用于 peak-flux 对比；
-- `--down-freq 1`：保留原始频率通道，用于频谱和 RFI 细查。
-- `--target-time-reso-ms 0.786432 --output-time-samples 512`：先对完整输入定标，
-  再把不同文件下采样到相同的有效时间分辨率，最后把保存数据中心裁成 512 点。
+### 3. 检测并复核 burst 区域
 
-每个 burst beam 使用同 beam 的 `Mxx..._0001.fits`，缺少时停止该 beam 组。
-同一日期拆成多个分段目录时，如果当前噪声管文件不可用，可以回退到同日其他分段的
-同波束文件，但不会跨日期回退。批处理默认使用 FFT RFI；传入 `--no-rfi-fft`
-可选择熵方法。
-输出写到 `<cal-root>/<FRB>/<date>/`。
-
-### 4. 检测并复核 burst 区域
-
-自动模式：
+先对所选观测运行自动检测：
 
 ```bash
 python -m after.burst_detect \
   --mode auto \
-  --cal-dir /path/to/after_runs/calibrated \
+  --cal-dir /path/to/after_runs/calibrated/FRBXXXX/YYYYMMDD \
   --model-path models/best_model_yolo11n_ema.pth \
   --model-name yolo11n \
-  --output-dir /path/to/after_runs/detections
+  --output-dir /path/to/after_runs/detections/FRBXXXX/YYYYMMDD
 ```
 
-检测阶段写出：
+检查检测输出目录中的 `plots/*_det.png`。需要修正部分文件时，删除 `detections.json` 中对应的相对路径键，将同一条命令改为 `--mode semi-auto` 后重跑，并保留其他设置。省略 `--mode` 时也默认进入 `semi-auto`；`--mode manual` 提供手工标注。
 
-- H5 `attrs["bursts"]`：analysis 使用的标记来源；
-- `detections.json`：以相对 `--cal-dir` 的路径为键的续跑与复核记录；
-- `plots/*_det.png`：带已接受区域的复核图。
+复核窗口中，`x` 记录明确的空 burst 列表；`q` 或 `Esc` 保存已完成进度，并将当前文件留为待处理状态。H5 同目录中的配套 quicklook JPG 会作为只读参考面板显示，例如 `name_cal.h5` 对应 `name.jpg`。标注、RFI 掩码与续跑规则见[检测记录](#检测记录)。
 
-自动和半自动模式直接使用定标后的 Stokes I 推理一次。确认 burst 框后，AFTER 使用
-非 burst 样本按 analysis 相同的 Stokes-I/V 并集方法重算 RFI，写入
-`burst_rfi_*`，并保存最终 masked residual 图。
+### 4. 分析物理量
 
-置信度过滤后，`--max-horizontal-aspect` 会移除过宽的横向框（默认 `3`）；存在正面积
-重叠的多个框只保留面积最大的区域。
-
-自动标记需要修正时使用 `--mode semi-auto`；模型建议明显无用时使用
-`--mode manual`。交互界面中，`x` 会记录明确的空 burst 列表；`q` 或 `Esc` 会保存
-已完成进度并退出，不会把当前文件误标为完成。
-如果定标 H5 同目录中存在配套 quicklook JPG（例如 `name_cal.h5` 对应
-`name.jpg`），交互窗口会在右侧只读显示该图供对照；缺图时仍使用原来的双面板布局。
-
-### 5. 分析物理量
+按观测设置搜索范围。`--dm-range 5` 表示以 H5 中的参考 DM 为中心搜索 ±5 pc cm⁻³，步长由 `--dm-step` 指定。RM 边界的单位为 rad m⁻²，网格步长根据有效波长平方覆盖自动计算。
 
 ```bash
 python -m after.burst_analysis \
-  --cal-dir /path/to/after_runs/calibrated \
-  --output-dir /path/to/after_runs/analysis \
+  --cal-dir /path/to/after_runs/calibrated/FRBXXXX/YYYYMMDD \
+  --output-dir /path/to/after_runs/analysis/FRBXXXX/YYYYMMDD \
   --dm-range 5 \
   --dm-step 0.1 \
   --rm-min -1000 \
@@ -400,65 +242,43 @@ python -m after.burst_analysis \
   --seed 42
 ```
 
-测量内容包括 TOA、peak flux、fluence、width、burst bandwidth、SNR、DM、RM、线偏振、
-圆偏振、总偏振、PA 和 PAV。每行 CSV 保存 bootstrap seed 和次数。使用不同 DM/RM
-范围重跑时，应写入独立输出目录。`--cal-dir` 会递归查找 `*_cal.h5`，因此可以直接
-指向批量定标产生的 `<cal-root>`。
+输出目录包含 `burst_results.csv`、`analysis_manifest.json` 和诊断图。CSV 记录 TOA、峰值流量、fluence、等效宽度、高斯拟合宽度、带宽、SNR、DM、RM，以及线偏振度和圆偏振度。PA 轮廓保存在偏振诊断图中。每行 CSV 同时记录 bootstrap seed、采样次数和测量状态，字段说明见[分析 CSV](#分析-csv)。
 
-主要输出：
+检测与分析都会递归扫描 `--cal-dir`，默认输出分别为 `<cal-dir>/detections` 和 `<cal-dir>/analysis`。示例显式设置输出目录，使下一步面板使用同一份分析结果。每次观测或参数对比使用独立输出目录。
 
-```text
-burst_results.csv
-DM / RM / polarization 诊断图
-```
+### 5. 生成观测面板
 
-如果需要直接从多个已标记、已定标的 H5 搜索共同 RM：
-
-```bash
-python -m after.burst_sync_rm \
-  --cal-dir /path/to/after_runs/calibrated_df1 \
-  --output-dir /path/to/after_runs/joint_rm \
-  --rm-min -50000 \
-  --rm-max 50000 \
-  --test-window full:-50000:50000 \
-  --test-window expected:30000:40000 \
-  --n-null 1000
-```
-
-`after.burst_sync_rm` 同时输出逐时间采样 PA 无关的主统计量
-`time_pa_power`，以及把每个 burst 的 RM–Linear-Degree 曲线稳健标准化后
-按固定权重合并的 `linear_degree_stack`。脚本直接读取 `attrs["bursts"]`
-并使用所有通道级 RFI mask 的并集；不会应用时间–频率 pixel mask。先只用
-Stokes I 找到超过绝对 `--min-time-snr` 下限的候选采样，再跨所有 burst
-统一排序，保留使 `sum(I_sample_S/N**2) / sqrt(n_selected)` 最大的前缀，
-全程不查看 Q、U 或 RM 曲线。`time_sample_selection.csv` 记录全部候选和
-入选情况，`leave_one_burst_out.csv` 记录逐 burst 影响。off-pulse 检验
-保持每个 burst 最终入选的时间采样数和通道 mask 不变，并校正每个预先声明
-RM 窗口内的 look-elsewhere effect。
-这里同步和叠加的基本单元是入选时间采样点，而不是输入 burst。优化后的前缀
-可以来自多个 burst，也可以全部来自某个格外明亮的 burst，两者都属于有效
-结果。状态名里的 `both_methods` 表示保留的两种 RM 统计量相互一致，并不要求
-必须有两个独立 burst 参与叠加。
-analysis 和联合搜索都根据实际有效 λ² 覆盖对应的最窄 RMSF 自动计算 RM
-步长；用户只指定 `--rm-min` 和 `--rm-max`。
-
-### 6. 生成观测面板
+源名、日期和参考 DM 应与分析的观测一致；下方的 `539` 是示例 DM。
 
 ```bash
 python -m after.burst_dashboard \
-  --csv /path/to/after_runs/analysis/burst_results.csv \
-  --output /path/to/after_runs/analysis/burst_dashboard.html \
-  --analysis-dir /path/to/after_runs/analysis \
-  --source FRBNAME \
+  --csv /path/to/after_runs/analysis/FRBXXXX/YYYYMMDD/burst_results.csv \
+  --output /path/to/after_runs/analysis/FRBXXXX/YYYYMMDD/burst_dashboard.html \
+  --analysis-dir /path/to/after_runs/analysis/FRBXXXX/YYYYMMDD \
+  --source FRBXXXX \
   --date YYYYMMDD \
   --reference-dm 539 \
   --rm-significance-threshold 5 \
   --top-n 10
 ```
 
-生成结果是可本地打开、也可打印为 PDF 的单文件 HTML。图表内嵌，Google Fonts 联网
-加载，并配置本地字体回退。内嵌图需要中文标签时，请安装 Noto Sans SC 等本地 CJK
-字体；Matplotlib 使用系统字体渲染这些图。
+单文件 HTML 可本地打开，也可打印为 PDF。图表内嵌，Google Fonts 联网加载，并配置本地字体回退。图中需要中文标签时，安装 Noto Sans SC 等本地 CJK 字体；Matplotlib 使用系统字体渲染这些图。
+
+### 可选：搜索共同 RM
+
+`after.burst_sync_rm` 合并已标注四路定标 H5 中选定的时间采样点。运行时使用尚未创建的输出目录，并根据科学问题设置 RM 边界。输入包含嵌套观测目录时增加 `--recursive`；额外检验窗口在查看结果前声明。
+
+```bash
+python -m after.burst_sync_rm \
+  --cal-dir /path/to/after_runs/calibrated/FRBXXXX/YYYYMMDD \
+  --output-dir /path/to/after_runs/joint_rm/FRBXXXX/YYYYMMDD \
+  --rm-min -1000 \
+  --rm-max 1000 \
+  --test-window full:-1000:1000 \
+  --n-null 1000
+```
+
+两种统计量、采样选择与经验误报检验见[共同 RM 测量](#共同-rm-测量)。
 
 ## 数据契约
 
@@ -468,11 +288,18 @@ python -m after.burst_dashboard \
 data: (nsamp, npol, nchan)
 freq: (nchan,), MHz
 attrs: start_sample, file_mjd, toa_sec, time_reso, npol, nchan,
-       segment_length, obs_start_mjd, beam, dm
+       segment_length, obs_start_mjd, beam, dm, cut_signature
 ```
 
-切片延伸到观测起点之前时，`start_sample` 保留负值；文件名使用 `n` 加九位绝对值，
-例如 `n000000002`。
+切片延伸到观测起点之前时，`start_sample` 保留负值；文件名使用 `n` 加九位绝对值，例如 `n000000002`。
+
+### 观测摘要
+
+批量裁切为每个日期目录生成 `obs_info.json`。一致的 beam、DM 和切片长度保留为标量，混合取值写成列表，每个 burst 条目也保留自身取值。
+
+新切片保存 `obs_duration_sec`、`obs_duration_method`、`raw_file_count`、`raw_first_file`、`raw_last_file`、`raw_data_path`、`raw_data_host`、`source_name` 和 `observation_date`。记录数据的曝光时长根据所选波束的 FITS 文件数和首文件采样参数估算，末文件采用实际长度；估算假定中间文件等长。
+
+JSON 还包含 `output_data_path` 和 `observations` 列表，关联每个原始路径、波束与曝光时长。复用的裁切 H5 保留自身属性。旧 H5 缺少曝光元数据时，重新生成 JSON 会在观测起点一致的条件下保留已回填值。
 
 ### 定标 H5
 
@@ -485,14 +312,17 @@ gain:        (nchan,), K/Jy
 gain_err:    (nchan,), K/Jy
 attrs: time_reso_raw, time_reso, down_time, down_freq,
        dm, beam, ra, dec, calibration_beam,
-       calibration_fits, calibration_npz, noise_period_s, npol
+       calibration_fits, calibration_npz, noise_period_s, npol,
+       calibration_signature, calibration_inputs
 ```
 
-为保持统一接口，两路和四路输入都保存四个平面，`npol` 记录原始观测产品数。
-`npol=2` 时只有第一个平面有效，Q 是兼容保留的两路功率差，U/V 是零值占位，
-不能用于 RM 或偏振测量；`npol=4` 时 I/Q/U/V 均参与分析。
+数据集保存四个平面，`npol` 记录原始观测产品数。`npol=2` 时，Stokes I 是有效科学产品，Q 平面保存两路功率差，U/V 为零值占位。RM 和偏振测量要求 `npol=4`，此时 I/Q/U/V 均参与分析。
 
-### 已接受 burst 区域
+定标复用核对 `calibration_signature`，覆盖源 H5 内容、坐标和波束、折叠噪声与 Tcal 数值、定标资源、分辨率、裁剪、RFI 和源码。输入或参数变化会重新生成定标 H5，并清空原标注。新产品随后重新检测、复核和分析。
+
+### 检测记录
+
+H5 `attrs["bursts"]` 保存已接受区域的 JSON 列表，每个区域对象包含下列字段。空列表表示复核完成且无 burst。
 
 ```json
 {
@@ -504,45 +334,64 @@ attrs: time_reso_raw, time_reso, down_time, down_freq,
 }
 ```
 
-明确判定为无 burst 的页面使用空列表作为已完成的复核记录。
+检测输出目录还包含以相对 `--cal-dir` 路径为键的 `detections.json`，以及 `plots/*_det.png`。
+
+自动和半自动模式使用定标后的 Stokes I 推理一次。置信度过滤后，`--max-horizontal-aspect` 移除过宽的横向框，默认阈值为 `3`；正面积重叠的多个框保留面积最大的区域。确认标注后，非 burst 样本用于重算四路输入的 Stokes-I/V RFI 并集或两路输入的 Stokes-I 掩码。检测阶段将结果写入 `burst_rfi_*`，并生成最终的掩码残差图。
+
+续跑要求 H5 内容摘要、检测配置、标注、RFI 维度和复核图全部匹配。H5 或模型设置变化、旧记录缺少版本信息时，文件会重新处理。
 
 ### 分析 CSV
 
-每个 DM 和偏振测量都带显式状态：
+流量性质、DM 和偏振测量都带显式状态：
 
 ```text
+properties_status, properties_error_reason, valid_channel_count, noise_sample_count
 dm, dm_err, dm_status, dm_error_reason
-rm, rm_err, ..., pol_status, pol_error_reason
+rm, rm_err, rm_status, rm_error_reason, pol_status, pol_error_reason
+rm_search_min, rm_search_max, rm_significance_threshold
 ```
 
-成功行使用 `ok` 和空原因；搜索失败则使用 `failed`、保存异常类型/消息，并把科学量
-写为 NaN。两路观测没有可用偏振时使用 `unavailable`。这样可以明确区分不可测、
-失败拟合、测得的零值和裁切时的名义 DM。
+流量性质要求标注频带有有效通道、至少两个有限背景样本、正的背景方差和有限的爆发时间轮廓。无效数据保留结果行，`properties_status` 为 `invalid`，测量值为 NaN，同时记录原因并跳过该区域的 DM/偏振搜索。计算完成使用 `ok`，异常使用 `failed`，两路产品的偏振使用 `unavailable`。每项测量分别保留自身状态。
+
+`rm_status` 区分 `detected`、`not_detected`、`boundary_peak`、`invalid`、`failed` 和 `unavailable`。`pol_status="ok"` 表示计算过程完成。在记录的范围与数据条件下，完成搜索但低于当前显著性阈值 5 时使用 `not_detected`；显著峰落在边界时需要复核搜索范围。单 burst RM 显著性衡量相对 RM 曲线鲁棒散布的峰值对比度；共同 RM 的经验误报检验使用其独立记录的背景试验和搜索窗口。
+
+分析阶段对四路输入使用 I/Q/U/V 检查 RFI，两路输入使用 I。已有、重算和局部鲁棒统计得到的坏通道取并集，形成默认的通道级掩码；`--rfi-pixel-mask` 增加逐像素掩码。流量和 fluence 使用完整接受时间窗与有效 burst 频带。单 burst RM 和偏振使用 Stokes-I 强时间样本，并可进一步限制 RM 频率范围。
+
+`analysis_manifest.json` 记录输入摘要、参数、源码摘要、数量和结果状态。新一轮分析启动时，该输出目录的旧 CSV 失效。所有 H5 都已接受空标注时，输出只有表头的 CSV，清单状态为 `no_bursts`；缺少标注时记录运行失败。面板核对当前清单与 CSV 摘要，并为零结果或无效测量显示明确摘要。
+
+### 共同 RM 测量
+
+`after.burst_sync_rm` 输出逐时间采样、与 PA 无关的功率和 `time_pa_power`，以及将各 burst 的 RM–线偏振度曲线标准化后按固定权重叠加的 `linear_degree_stack`。脚本读取 H5 `attrs["bursts"]`，并应用通道级 RFI 掩码。
+
+超过绝对 `--min-time-snr` 下限的 Stokes-I 样本在所有 burst 间统一排序，仅根据 Stokes I 保留使 `sum(I_sample_S/N**2) / sqrt(n_selected)` 最大的前缀。入选时间采样点可以来自多个 burst，也可以来自单个明亮 burst。状态名中的 `both_methods` 指两种 RM 统计量，完整状态记录检测结果与峰位一致性，参与的 burst 数量另有记录。
+
+`time_sample_selection.csv` 记录全部候选采样，`leave_one_burst_out.csv` 记录各成分的影响。Off-pulse 检验保留每个 burst 的入选采样数和通道掩码，校正各预先声明 RM 窗口内的 look-elsewhere effect。两条 RM 分析路径都根据入选数据有效波长平方覆盖对应的最窄 RMSF 自动确定网格步长。
+
+## 仓库结构
+
+| 路径 | 用途 |
+|---|---|
+| [`after/`](after/) | 裁切、定标、检测、测量和面板模块，通过 `python -m after.<模块>` 运行。 |
+| [`cut_burst_data.py`](cut_burst_data.py)、[`calibration.py`](calibration.py) | 直接启动入口，单观测配置保存在对应的 `after/` 模块中。 |
+| [`batch_processing/`](batch_processing/README.zh-CN.md) | 五个批处理入口，以及输入表、输出布局和重跑参数。 |
+| [`models/`](models/)、[`gain_para.csv`](gain_para.csv)、[`highcal_20201014_psr_tny.npz`](highcal_20201014_psr_tny.npz) | 检测模型、FAST beam gain 参数和噪声管定标参考。 |
+| [`training/`](training/README.zh-CN.md) | 检测模型训练、验证和预览。 |
+| [`tests/`](tests/README.md) | 回归测试与运行命令。 |
+| [`skills/fast-frb-observation-processing/`](skills/fast-frb-observation-processing/) | Agent 操作协议与参考文档。 |
+| [`requirements.txt`](requirements.txt)、[`requirements-training.txt`](requirements-training.txt) | 运行依赖和训练附加依赖。 |
+
+[`after/__init__.py`](after/__init__.py) 根据仓库位置解析内置运行资源，资源查找与执行命令时的工作目录无关。
 
 ## 模型与运行结果
 
-AFTER 默认使用 `models/best_model_yolo11n_ema.pth` 进行 burst 检测。比较或更新
-detector 时，可以通过 `--model-path` 指定其他兼容 checkpoint。
-对应的训练和验证流程见
-[`training/README.zh-CN.md`](training/README.zh-CN.md)。本地训练数据和
-数据准备辅助文件统一放在被忽略的 `training/data/` 中。
+AFTER 默认使用 `models/best_model_yolo11n_ema.pth` 进行 burst 检测。比较或更新 detector 时，可以通过 `--model-path` 指定其他兼容 checkpoint。对应的训练和验证流程见 [`training/README.zh-CN.md`](training/README.zh-CN.md)。本地训练数据和数据准备辅助文件统一放在被忽略的 `training/data/` 中。
 
 仓库内二进制资产使用内容哈希标识：
 
-| 资产 | 已核验内容与 provenance | SHA-256 |
+| 资产 | 已核验内容与来源 | SHA-256 |
 |---|---|---|
 | `models/best_model_yolo11n_ema.pth` | 与 YOLO11n 兼容、含 499 项的 `OrderedDict` state dict；哈希标识准确 checkpoint。 | `9BEEF810651B7B4B793A0DD85DFBB0E0959406BAE4B8D322313C841791E830FA` |
 | `highcal_20201014_psr_tny.npz` | 19 beam 定标表，包含 `freq (4096,) float32` 和 `tcal (4096, 2, 19) float64`。 | `4FC36ACC2E639962B2A10C7F81803FA88C93F4F85B33D07D657ABC40CD410F66` |
-
-一次完整运行可以产生：
-
-- 裁切和定标后的 H5；
-- `detections.json` 和 burst 复核图；
-- `burst_results.csv` 与 DM/RM/偏振诊断图；
-- 单文件 `burst_dashboard.html`。
-
-每个观测或参数重跑都应使用独立输出目录，避免重新标注、DM/RM 扫描或刷新面板时
-无意覆盖旧结果。
 
 ## 许可
 

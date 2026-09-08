@@ -44,7 +44,9 @@ RFI; rfi_mask 与 rfi_channel 作为辅助信息一并保存。下游 burst_anal
 
 import os
 import re
+import json
 from collections import defaultdict
+from pathlib import Path
 from typing import Any, cast
 
 import h5py
@@ -60,8 +62,9 @@ from astropy.io import fits
 from astropy.utils import iers
 from matplotlib import gridspec
 
-from . import DEFAULT_CAL_NPZ
+from . import DEFAULT_CAL_NPZ, DEFAULT_GAIN_CSV
 from .calibration_noise import DEFAULT_NOISE_PERIOD_S, fold_noise_cal
+from .provenance import array_sha256, code_signature, dependency_versions, file_identity, signature
 from .rfi import cal_rfi
 from .zenith_angle import get_gain, get_za
 
@@ -218,10 +221,37 @@ def process_one_burst(
 
     basename = os.path.splitext(os.path.basename(h5_input_path))[0]
     out_h5   = os.path.join(output_dir, basename + "_cal.h5")
+    # 使用已折叠的 noise_cal 和已选择波束的 t_cal 核验实际定标数值；
+    # 原始定标 FITS 可达数 GB，因此每个 burst 复用这些小数组的内容摘要。
+    source_dir = Path(__file__).parent
+    calibration_inputs = {
+        "source_h5": file_identity(h5_input_path, content=True),
+        "ra": str(ra), "dec": str(dec), "beam": int(beam),
+        "calibration_fits": file_identity(cal_fits_path),
+        "calibration_npz": file_identity(cal_npz_path, content=True),
+        "gain_csv": file_identity(DEFAULT_GAIN_CSV, content=True),
+        "noise_cal_sha256": array_sha256(noise_cal),
+        "t_cal_sha256": array_sha256(t_cal),
+        "down_time": None if down_time is None else int(down_time),
+        "down_freq": None if down_freq is None else int(down_freq),
+        "rfi_fft": bool(rfi_fft),
+        "time_crop_samples": None if time_crop_samples is None else int(time_crop_samples),
+        "target_time_reso": target_time_reso,
+        "output_time_samples": None if output_time_samples is None else int(output_time_samples),
+        "noise_period_s": noise_period_s,
+        "dependencies": dependency_versions("numpy", "scipy", "h5py", "astropy", "pandas"),
+        "code_sha256": code_signature(*(
+            source_dir / name for name in (
+                "calibration.py", "calibration_noise.py", "rfi.py", "zenith_angle.py",
+                "provenance.py",
+            )
+        )),
+    }
+    calibration_signature = signature(calibration_inputs)
     if os.path.exists(out_h5):
         try:
             with h5py.File(out_h5, "r") as existing:
-                required   = {"data", "freq", "rfi_mask", "gain", "gain_err"}
+                required   = {"data", "freq", "rfi_mask", "rfi_channel", "gain", "gain_err"}
                 provenance = {
                     "calibration_beam",
                     "calibration_fits",
@@ -257,6 +287,19 @@ def process_one_burst(
                     rtol = 0.0,
                     atol = 1e-12,
                 )
+                complete_shapes = False
+                if required.issubset(existing.keys()):
+                    data_shape = existing["data"].shape
+                    if len(data_shape) == 3 and data_shape[0] == 4:
+                        complete_shapes = (
+                            data_shape[1] > 0 and data_shape[2] > 0
+                            and existing["freq"].shape == (data_shape[2],)
+                            and existing["rfi_mask"].shape == data_shape[1:]
+                            and all(existing[name].shape == (data_shape[2],)
+                                    for name in ("rfi_channel", "gain", "gain_err"))
+                            and existing.attrs.get("nsamp") == data_shape[1]
+                            and existing.attrs.get("nchan") == data_shape[2]
+                        )
                 if (
                     required.issubset(existing.keys())
                     and provenance.issubset(existing.attrs.keys())
@@ -266,12 +309,14 @@ def process_one_burst(
                     and down_time_matches
                     and down_freq_matches
                     and noise_period_matches
+                    and existing.attrs.get("calibration_signature") == calibration_signature
+                    and complete_shapes
                 ):
                     print(f"  [跳过] {out_h5} 已存在")
                     return
-        except OSError:
+        except (OSError, KeyError, TypeError, ValueError, AttributeError):
             pass
-        print(f"  [重写] {out_h5} 文件不完整")
+        print(f"  [重写] {out_h5} 输入、参数、代码或产物完整性已变化")
 
     with h5py.File(h5_input_path, "r") as f:
         data_dataset = f["data"]
@@ -501,6 +546,8 @@ def process_one_burst(
         "calibration_npz": os.path.basename(cal_npz_path),
         "noise_period_s": noise_period_s,
         "npol": input_npol,
+        "calibration_signature": calibration_signature,
+        "calibration_inputs": json.dumps(calibration_inputs, ensure_ascii=False, sort_keys=True),
         "ra": ra,
         "dec": dec,
         "rfi_fraction": rfi_frac,

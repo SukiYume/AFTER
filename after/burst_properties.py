@@ -120,29 +120,31 @@ def _fit_gaussian(x, y, snr_min=3.0):
     return float(fwhm), float(fwhm_err), float(mu_fit), float(mu_err)
 
 
-def _empty_props(file_mjd, freq, fs, fe, nchan):
-    """爆发区域无效时返回的默认空结果。"""
-    freq_low  = float(freq[fs]) if fs < nchan else float(freq[0])
-    freq_high = float(freq[min(fe, nchan) - 1]) if fe > 0 else float(freq[-1])
+PROPERTY_FIELDS = (
+    "toa_mjd", "flux_peak", "flux_err", "flux_err_sys", "fluence",
+    "fluence_err", "fluence_err_sys", "width", "width_err", "width_gauss",
+    "width_gauss_err", "snr", "freq_low", "freq_high", "bandwidth",
+    "bandwidth_gauss", "bandwidth_gauss_err",
+)
+
+
+def invalid_properties(reason, valid_channel_count=0, noise_sample_count=0):
+    """保留失败原因和有效样本数，测量字段以 NaN 表示不可用。"""
     return {
-        "toa_mjd": file_mjd,
-        "flux_peak": 0.0,
-        "flux_err": 0.0,
-        "flux_err_sys": 0.0,
-        "fluence": 0.0,
-        "fluence_err": 0.0,
-        "fluence_err_sys": 0.0,
-        "width": 0.0,
-        "width_err": 0.0,
-        "width_gauss": np.nan,
-        "width_gauss_err": np.nan,
-        "snr": 0.0,
-        "freq_low": freq_low,
-        "freq_high": freq_high,
-        "bandwidth": abs(freq_high - freq_low),
-        "bandwidth_gauss": np.nan,
-        "bandwidth_gauss_err": np.nan,
+        **dict.fromkeys(PROPERTY_FIELDS, np.nan),
+        "properties_status": "invalid",
+        "properties_error_reason": reason,
+        "valid_channel_count": int(valid_channel_count),
+        "noise_sample_count": int(noise_sample_count),
     }
+
+
+def _finite_mean(data, axis):
+    """有限数值平均；空切片返回 NaN，保留缺测状态。"""
+    finite = np.isfinite(data)
+    count = np.sum(finite, axis=axis)
+    total = np.sum(np.where(finite, data, 0.0), axis=axis)
+    return np.divide(total, count, out=np.full_like(total, np.nan, dtype=float), where=count > 0)
 
 
 def calc_burst_properties(
@@ -192,41 +194,59 @@ def calc_burst_properties(
         fluence_err, fluence_err_sys, width, width_err, snr, freq_low,
         freq_high, bandwidth 等。
     """
+    stokes_I = np.asarray(stokes_I, dtype=float)
+    freq = np.asarray(freq, dtype=float)
+    noise_mask = np.asarray(noise_mask, dtype=bool)
+    rfi_mask = np.asarray(rfi_mask, dtype=bool)
+    if stokes_I.ndim != 2:
+        raise ValueError("Stokes I 必须是 (nsamp, nchan)")
     nsamp, nchan = stokes_I.shape
+    if freq.shape != (nchan,) or noise_mask.shape != (nsamp,) or rfi_mask.shape != stokes_I.shape:
+        raise ValueError("频率、背景或 RFI 掩码维度与 Stokes I 不匹配")
     ts, te       = burst_region["time_start"], burst_region["time_end"]
     fs, fe       = burst_region["freq_start"], burst_region["freq_end"]
 
-    # 空爆发区域保护
-    if ts >= te or ts >= nsamp:
-        return _empty_props(file_mjd, freq, fs, fe, nchan)
+    if not (0 <= ts < te <= nsamp and 0 <= fs < fe <= nchan):
+        return invalid_properties("检测区域为空或越出数据范围")
+    if not np.isfinite(time_reso) or time_reso <= 0 or not np.isfinite(file_mjd):
+        return invalid_properties("时间分辨率或文件起始 MJD 无效")
 
     # 对 RFI 像素置 NaN
     data           = stokes_I.copy()
     data[rfi_mask] = np.nan
+    data[~np.isfinite(data)] = np.nan
 
-    # 时间轮廓只在爆发频率范围内做通道平均，避免全带宽里的 RFI 或无信号
-    # 通道稀释窄带爆发。
-    # 动态谱像素若为 Jy，沿频率取平均只是用通道数归一化，因此轮廓每个时间点
-    # 的单位仍为 Jy；这里不是频率积分，所以不会额外带上 MHz。
-    if freq_index is not None and np.any(freq_index):
-        mean_profile = np.nanmean(data[:, freq_index], axis=1)
-    else:
-        mean_profile = np.nanmean(data, axis=1)
-    noise_profile = mean_profile[noise_mask]
+    # 有效频带限定为检测框与调用方所选通道的交集，空交集保留无效状态。
+    selected = np.zeros(nchan, dtype=bool)
+    selected[fs:fe] = True
+    if freq_index is not None:
+        freq_index = np.asarray(freq_index, dtype=bool)
+        if freq_index.shape != (nchan,):
+            raise ValueError("freq_index 维度与频率轴不匹配")
+        selected &= freq_index
+    selected &= np.isfinite(freq) & (freq > 0)
+    selected &= np.any(np.isfinite(data[ts:te]), axis=0)
+    valid_channel_count = int(np.count_nonzero(selected))
+    if not valid_channel_count:
+        return invalid_properties("标注频带内没有有效通道")
+    freq_index = selected
+    # 通道平均保持 Jy；后续时间积分使用已保存的有效 time_reso。
+    mean_profile = _finite_mean(data[:, selected], axis=1)
+    noise_profile = mean_profile[noise_mask & np.isfinite(mean_profile)]
+    noise_sample_count = int(noise_profile.size)
 
-    # 噪声统计量（保护空噪声区域和全 NaN）
-    if noise_profile.size > 0 and np.any(np.isfinite(noise_profile)):
-        noise_mean = np.nanmean(noise_profile)
-        noise_std  = np.nanstd(noise_profile)
-    else:
-        noise_mean = 0.0
-        noise_std  = 1.0  # 避免后续除零，snr 将为 ~0
+    if noise_sample_count < 2:
+        return invalid_properties("有效背景采样点少于 2", valid_channel_count, noise_sample_count)
+    noise_mean = np.mean(noise_profile)
+    noise_std = np.std(noise_profile)
+    if not np.isfinite(noise_std) or noise_std <= 0:
+        return invalid_properties("背景标准差无效或为零", valid_channel_count, noise_sample_count)
 
     burst_profile = mean_profile[ts:te]
 
     # 爆发轮廓全 NaN 保护
-    if burst_profile.size == 0 or not np.any(np.isfinite(burst_profile)):
-        return _empty_props(file_mjd, freq, fs, fe, nchan)
+    if not np.all(np.isfinite(burst_profile)):
+        return invalid_properties("爆发时间轮廓含缺测采样", valid_channel_count, noise_sample_count)
 
     # ---- 峰值流量 & 到达时间 ----
     peak_idx   = np.nanargmax(burst_profile)
@@ -322,15 +342,19 @@ def calc_burst_properties(
     # ---- 高斯拟合: 频率带宽 (MHz) ----
     # 对爆发频率谱(时间平均)减去"噪声区逐通道平均谱"做高斯拟合. 逐通道基线
     # 比全局 scalar noise_mean 更准 — 不同频道的仪器基线不同.
-    noise_spectrum               = np.nanmean(data[noise_mask, :], axis=0)
-    burst_spectrum               = np.nanmean(data[ts:te, :], axis=0) - noise_spectrum
-    freq_arr                     = freq.astype(float)
+    noise_spectrum               = _finite_mean(data[noise_mask][:, selected], axis=0)
+    burst_spectrum               = _finite_mean(data[ts:te, selected], axis=0) - noise_spectrum
+    freq_arr                     = freq[selected]
     bw_gauss, bw_gauss_err, _, _ = _fit_gaussian(freq_arr, burst_spectrum)
     if not np.isfinite(bw_gauss):
         bw_gauss     = np.nan
         bw_gauss_err = np.nan
 
     return {
+        "properties_status": "ok",
+        "properties_error_reason": "",
+        "valid_channel_count": valid_channel_count,
+        "noise_sample_count": noise_sample_count,
         "toa_mjd": toa_mjd,
         "flux_peak": float(flux_peak),
         "flux_err": float(flux_err),

@@ -47,6 +47,7 @@ C_M_S = 299_792_458.0
 
 RM_GRID_OVERSAMPLE      = 8.0
 MAX_AUTOMATIC_RM_POINTS = 2_000_001
+RM_SIGNIFICANCE_THRESHOLD = 5.0
 
 
 def _lambda2_span(lambda2_sets):
@@ -178,7 +179,7 @@ def rm_synthesis(I, Q, U, wave, rm_min=-10000, rm_max=10000):
 # ============================================================
 
 
-def find_rm(rm_list, linear_pol, snr, wave=None, significance_threshold=5.0):
+def find_rm(rm_list, linear_pol, snr, wave=None, significance_threshold=RM_SIGNIFICANCE_THRESHOLD):
     """定位 RM 曲线峰值，评估显著性，计算误差。
 
     误差估计使用 RMSF 理论半高宽:
@@ -245,6 +246,20 @@ def find_rm(rm_list, linear_pol, snr, wave=None, significance_threshold=5.0):
         rm_err = np.nan
 
     return rm_best, float(rm_err), float(rm_significance)
+
+
+def rm_measurement_status(rm, rm_err, significance, rm_min, rm_max, grid_step=0.0):
+    """按搜索有效性、显著性和边界位置分类 RM 结果。"""
+    if not np.isfinite(rm) or not np.isfinite(significance):
+        return "invalid", "RM 或显著性为非有限值"
+    if significance < RM_SIGNIFICANCE_THRESHOLD:
+        return "not_detected", "在已记录的搜索范围和数据条件下未达到 RM 显著性阈值"
+    tolerance = max(abs(float(grid_step)) / 2, 1e-10)
+    if rm <= rm_min + tolerance or rm >= rm_max - tolerance:
+        return "boundary_peak", "显著峰位于搜索边界，需要核查或扩大 RM 范围"
+    if not np.isfinite(rm_err) or rm_err <= 0:
+        return "invalid", "显著峰缺少有效 RM 误差"
+    return "detected", ""
 
 
 def _measure_fwhm(rm_list, linear_pol):
@@ -686,6 +701,9 @@ def analyze_pol(
     rm_best, rm_err, rm_significance = find_rm(
         rm_list_out, linear_pol, snr_pol, wave=burst_wave
     )
+    rm_status, rm_error_reason = rm_measurement_status(
+        rm_best, rm_err, rm_significance, rm_min, rm_max, rm_grid_info["rm_step"]
+    )
 
     if np.isnan(rm_err):
         print(f"    RM 峰值不显著 (significance={rm_significance:.1f}), 结果可能不可靠")
@@ -723,6 +741,11 @@ def analyze_pol(
     )
 
     scalars = {
+        "rm_status": rm_status,
+        "rm_error_reason": rm_error_reason,
+        "rm_search_min": float(rm_min),
+        "rm_search_max": float(rm_max),
+        "rm_significance_threshold": RM_SIGNIFICANCE_THRESHOLD,
         "rm": rm_best,
         "rm_err": rm_err,
         "rm_significance": rm_significance,
