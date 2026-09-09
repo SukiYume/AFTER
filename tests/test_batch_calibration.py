@@ -184,7 +184,10 @@ def test_source_table_rejects_ambiguous_or_missing_epochs(tmp_path):
 # fmt: on
 
 
-def test_default_source_table_is_shipped_and_readable():
-    sources = batch_calibration.parse_dm_file(batch_calibration.DEFAULT_DM_FILE)
-    assert sources
-    assert all(source["name"].startswith("FRB") for source in sources)
+def test_cli_requires_an_explicit_source_table(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["batch_calibration.py"])
+    with pytest.raises(SystemExit) as exc:
+        batch_calibration.parse_args()
+    assert exc.value.code == 2
+    monkeypatch.setattr("sys.argv", ["batch_calibration.py", "--dm-file", "source_table.txt"])
+    assert batch_calibration.parse_args().dm_file == "source_table.txt"

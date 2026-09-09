@@ -57,7 +57,6 @@ from after.calibration_noise import (                      # noqa: E402
 )
 
 DEFAULT_ROOT_DIR = str(PROJECT_DIR / "H5_Cut")
-DEFAULT_DM_FILE  = str(SCRIPT_DIR / "h5_calibration_dm_file.txt")
 DEFAULT_CAL_NPZ  = str(DEFAULT_CAL_NPZ_PATH)
 DEFAULT_CAL_ROOT = str(PROJECT_DIR / "H5_Cal")
 
@@ -404,7 +403,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root-dir", default=DEFAULT_ROOT_DIR)
     parser.add_argument("--cal-root", default=DEFAULT_CAL_ROOT)
-    parser.add_argument("--dm-file", default=DEFAULT_DM_FILE)
+    parser.add_argument("--dm-file", required=True, help="Source coordinates and calibration-epoch table")
     parser.add_argument("--cal-npz", default=DEFAULT_CAL_NPZ)
     parser.add_argument("--down-time", type=int, default=None)
     parser.add_argument("--down-freq", type=int, default=None)

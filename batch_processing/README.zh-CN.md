@@ -201,7 +201,7 @@ FRB_name DM RA DEC
 
 RA/DEC 可以使用冒号格式或 Astropy 可识别的带单位格式。源表 DM 用作源信息，定标读取各 cut H5 自身的 DM。每个 beam 都需要输入日期目录中匹配的 `Mxx..._0001.fits`；缺失文件会停止批处理准备。
 
-可选的 `date_start date_end` 两列给出包含边界日期的 `YYYYMMDD` 范围，`-` 表示开放边界。第七列 `target_time_reso_ms` 记录保存后的时间分辨率。同一 FRB 可以按时期写多行；同日存在不同 DM 时，程序依据 cut H5 中的 DM 选行。同一 DM 的日期范围重叠会在运行前报错。分段输出日期使用前八位匹配。显式指定的 `--down-time`、`--target-time-reso-ms` 或 `--time-crop-samples` 优先于表中的时间分辨率。默认源表为 `batch_processing/h5_calibration_dm_file.txt`；`--dm-file` 可显式指定其他源表。
+可选的 `date_start date_end` 两列给出包含边界日期的 `YYYYMMDD` 范围，`-` 表示开放边界。第七列 `target_time_reso_ms` 记录保存后的时间分辨率。同一 FRB 可以按时期写多行；同日存在不同 DM 时，程序依据 cut H5 中的 DM 选行。同一 DM 的日期范围重叠会在运行前报错。分段输出日期使用前八位匹配。显式指定的 `--down-time`、`--target-time-reso-ms` 或 `--time-crop-samples` 优先于表中的时间分辨率。必填参数 `--dm-file` 明确指定本次运行使用的源表。观测输入表在发布代码之外维护。
 
 对于 `YYYYMMDD_1`、`YYYYMMDD_2` 这类同日分段，噪声管折叠验证失败后，会依次尝试同日其他分段的同波束文件。全部候选验证失败时停止该组。实际采用的文件记录在各 H5 的 `calibration_inputs` 中。
 
