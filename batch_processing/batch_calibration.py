@@ -16,12 +16,20 @@ Output layout:
 The source table is whitespace separated:
     FRB_name  DM  RA  DEC
 
+Optional columns select inclusive calendar-date ranges:
+    FRB_name  DM  RA  DEC  date_start  date_end
+An optional seventh column specifies the saved time resolution in milliseconds.
+Use '-' for an open date boundary. Split observation directories such as
+20200806_2 use their first eight digits when selecting an epoch.
+
 DM is kept for bookkeeping; each burst H5 already carries its own DM attrs.
 """
 
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
+import math
 import os
 import re
 import sys
@@ -30,6 +38,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 from astropy.io import fits
+import h5py
 
 SCRIPT_DIR  = Path(__file__).resolve().parent
 PROJECT_DIR = SCRIPT_DIR.parent
@@ -60,7 +69,7 @@ def extract_beam(filename):
 
 
 def parse_dm_file(path):
-    """Parse source table rows into [{name, dm, ra, dec}, ...]."""
+    """Parse source coordinates and optional inclusive DM epochs."""
 
     def normalize_ra(value):
         if ":" not in value or "h" in value:
@@ -85,18 +94,67 @@ def parse_dm_file(path):
             if not line or line.startswith("#"):
                 continue
             parts = line.split()
-            if len(parts) < 4:
-                print(f"  [WARN] skip malformed source row {path}:{line_no}: {line}")
-                continue
-            sources.append(
-                {
+            if len(parts) not in (4, 6, 7):
+                raise ValueError(f"Malformed source row {path}:{line_no}: {line}")
+            source = {
                     "name": parts[0],
                     "dm": float(parts[1]),
                     "ra": normalize_ra(parts[2]),
                     "dec": normalize_dec(parts[3]),
-                }
-            )
+            }
+            if not math.isfinite(source["dm"]) or source["dm"] < 0:
+                raise ValueError(f"Invalid DM at {path}:{line_no}")
+            if len(parts) >= 6:
+                for key, value in zip(("date_start", "date_end"), parts[4:6]):
+                    if value == "-":
+                        source[key] = None
+                        continue
+                    if not re.fullmatch(r"\d{8}", value):
+                        raise ValueError(f"Invalid {key} at {path}:{line_no}: {value}")
+                    datetime.strptime(value, "%Y%m%d")
+                    source[key] = value
+                if (source["date_start"] or "00000000") > (source["date_end"] or "99999999"):
+                    raise ValueError(f"Reversed date range at {path}:{line_no}")
+            if len(parts) == 7:
+                source["target_time_reso"] = float(parts[6]) * 1e-3
+                if not math.isfinite(source["target_time_reso"]) or source["target_time_reso"] <= 0:
+                    raise ValueError(f"Invalid saved time resolution at {path}:{line_no}")
+            sources.append(source)
+    validate_source_epochs(sources)
     return sources
+
+
+def validate_source_epochs(sources):
+    """Reject ambiguous epoch rows before a calibration run starts."""
+    by_name = defaultdict(list)
+    for source in sources:
+        by_name[source["name"]].append(source)
+    for name, records in by_name.items():
+        for index, left in enumerate(records):
+            for right in records[index + 1:]:
+                same_dm = math.isclose(left["dm"], right["dm"], rel_tol=0, abs_tol=1e-6)
+                overlap = (
+                    (left.get("date_start") or "00000000") <= (right.get("date_end") or "99999999")
+                    and (right.get("date_start") or "00000000") <= (left.get("date_end") or "99999999")
+                )
+                if same_dm and overlap:
+                    raise ValueError(f"Overlapping source-table date ranges for {name} DM={left['dm']:g}")
+
+
+def select_source_epoch(records, date, dm=None):
+    """Select an epoch and resolve simultaneous DM entries from each H5."""
+    date_base = date.split("_", 1)[0]
+    matches = [
+        record for record in records
+        if (record.get("date_start") or "00000000") <= date_base
+        <= (record.get("date_end") or "99999999")
+    ]
+    if len(matches) > 1 and dm is not None:
+        matches = [record for record in matches if math.isclose(record["dm"], dm, rel_tol=0, abs_tol=1e-6)]
+    if len(matches) != 1:
+        name = records[0]["name"] if records else "unknown source"
+        raise ValueError(f"Expected one source-table row for {name}/{date}; found {len(matches)}")
+    return matches[0]
 
 
 def collect_calibration_groups(
@@ -120,14 +178,18 @@ def collect_calibration_groups(
     """
     groups = []
     only   = set(only or [])
-
+    validate_source_epochs(sources)
+    by_name = defaultdict(list)
     for src in sources:
-        if only and src["name"] not in only:
+        by_name[src["name"]].append(src)
+
+    for name, records in by_name.items():
+        if only and name not in only:
             continue
 
-        frb_dir = os.path.join(root_dir, src["name"])
+        frb_dir = os.path.join(root_dir, name)
         if not os.path.isdir(frb_dir):
-            print(f"  [SKIP] {src['name']} directory missing: {frb_dir}")
+            print(f"  [SKIP] {name} directory missing: {frb_dir}")
             continue
 
         dates = sorted(
@@ -137,7 +199,7 @@ def collect_calibration_groups(
             if re.fullmatch(r"\d{8}(?:_\d+)?", d)
             and os.path.isdir(os.path.join(frb_dir, d))
         )
-        print(f"  {src['name']}: {len(dates)} date dirs")
+        print(f"  {name}: {len(dates)} date dirs")
 
         for date in dates:
             date_dir = os.path.join(frb_dir, date)
@@ -151,9 +213,19 @@ def collect_calibration_groups(
 
             beam_groups = defaultdict(list)
             for h5_path in burst_list:
-                beam_groups[extract_beam(os.path.basename(h5_path))].append(h5_path)
+                active = [record for record in records
+                          if (record.get("date_start") or "00000000") <= date[:8]
+                          <= (record.get("date_end") or "99999999")]
+                dm = None
+                if len(active) > 1:
+                    with h5py.File(h5_path, "r") as h5:
+                        dm = float(h5.attrs["dm"])
+                src = select_source_epoch(records, date, dm=dm)
+                source_index = records.index(src)
+                beam_groups[(extract_beam(os.path.basename(h5_path)), source_index)].append(h5_path)
 
-            for beam, h5_list in sorted(beam_groups.items()):
+            for (beam, source_index), h5_list in sorted(beam_groups.items()):
+                src = records[source_index]
                 cal_fits_path = find_cal_fits(date_dir, beam)
                 if cal_fits_path is None:
                     raise FileNotFoundError(
@@ -199,7 +271,11 @@ def collect_calibration_groups(
                         "down_freq": down_freq,
                         "rfi_fft": rfi_fft,
                         "time_crop_samples": time_crop_samples,
-                        "target_time_reso": target_time_reso,
+                        "target_time_reso": (
+                            src.get("target_time_reso")
+                            if target_time_reso is None and down_time is None and time_crop_samples is None
+                            else target_time_reso
+                        ),
                         "output_time_samples": output_time_samples,
                         "noise_period_s": noise_period_s,
                     }
@@ -210,8 +286,8 @@ def collect_calibration_groups(
 
 def process_group(group):
     """Calibrate all bursts in one source/date/beam group."""
-    candidates         = group.get("cal_fits_candidates", [group["cal_fits_path"]])
-    noise_period_s     = group.get("noise_period_s", DEFAULT_NOISE_PERIOD_S)
+    candidates         = group["cal_fits_candidates"]
+    noise_period_s     = group["noise_period_s"]
     calibration_errors = []
     for cal_fits_path in candidates:
         try:

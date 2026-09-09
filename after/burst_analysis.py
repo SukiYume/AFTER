@@ -43,7 +43,10 @@ import seaborn as sns  # noqa: F401  # 导入后会向 Matplotlib 注册 ``mako`
 from matplotlib import gridspec
 
 from .burst_dm import analyze_dm
-from .burst_pol import RM_SIGNIFICANCE_THRESHOLD, analyze_pol, plot_polarization
+from .burst_pol import (
+    RM_SIGNIFICANCE_THRESHOLD, analyze_pol, plot_polarization,
+    profile_noise_statistics,
+)
 from .burst_properties import PROPERTY_FIELDS, calc_burst_properties, invalid_properties
 from .provenance import code_signature, dependency_versions, file_identity, file_sha256, write_json_atomic
 from .rfi import cal_rfi, robust_channel_mask
@@ -230,17 +233,7 @@ def _select_strong_time_samples(
         }
 
     profile      = np.nanmean(stokes_I[:, freq_index], axis=1)
-    finite_noise = profile[noise_mask & np.isfinite(profile)]
-    if finite_noise.size:
-        noise_center = float(np.nanmedian(finite_noise))
-        noise_sigma  = float(1.4826 * np.nanmedian(np.abs(finite_noise - noise_center)))
-        if not np.isfinite(noise_sigma) or noise_sigma <= 0:
-            noise_sigma = float(np.nanstd(finite_noise))
-    else:
-        noise_center = 0.0
-        noise_sigma  = 0.0
-    if not np.isfinite(noise_sigma) or noise_sigma <= 0:
-        noise_sigma = np.finfo(np.float64).eps
+    noise_center, noise_sigma = profile_noise_statistics(profile, noise_mask)
 
     net           = profile - noise_center
     net_filled    = np.nan_to_num(net, nan=0.0)
@@ -432,7 +425,7 @@ def analyze_one_file(
 
     if iquv.ndim != 3 or iquv.shape[0] != 4:
         raise ValueError(f"定标 data 必须是 (4,nsamp,nchan)，实际形状为 {iquv.shape}")
-    npol = int(np.asarray(attrs.get("npol", 4)).item())
+    npol = int(np.asarray(attrs["npol"]).item())
     if npol not in (2, 4):
         raise ValueError(f"定标 H5 的 npol 必须为 2 或 4，实际为 {npol}")
     polarization_available = npol == 4
@@ -471,8 +464,8 @@ def analyze_one_file(
             raise ValueError(f"{basename}: 检测区域为空或越界，需复核标注与当前 H5")
 
     # ---- 1.5 额外下采样 (相对 _cal.h5 已有的倍率再做一次) ----
-    saved_dt = int(np.asarray(attrs.get("down_time", 1)).item())
-    saved_df = int(np.asarray(attrs.get("down_freq", 1)).item())
+    saved_dt = int(np.asarray(attrs["down_time"]).item())
+    saved_df = int(np.asarray(attrs["down_freq"]).item())
     tgt_dt   = saved_dt if target_down_time is None else int(target_down_time)
     tgt_df   = saved_df if target_down_freq is None else int(target_down_freq)
 

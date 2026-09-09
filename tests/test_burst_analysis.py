@@ -76,7 +76,6 @@ def test_select_strong_time_samples_keeps_only_main_peak_samples():
     (
         pytest.param(2, "unavailable", np.nan, 1, 0, id="two-product"),
         pytest.param(4, "ok", 25.0, 4, 1, id="four-product"),
-        pytest.param(None, "ok", 25.0, 4, 1, id="legacy-without-npol"),
     ),
 )
 def test_analysis_respects_available_products(
@@ -215,3 +214,9 @@ def test_labels_covering_entire_cut_report_invalid_background(tmp_path):
     assert np.isnan(rows[0]["flux_peak"])
 
 # fmt: on
+
+
+def test_analysis_requires_declared_polarization_products(tmp_path):
+    path = _write_analysis_h5(tmp_path / "burst_cal.h5", None)
+    with pytest.raises(KeyError, match="npol"):
+        burst_analysis.analyze_one_file(path, tmp_path / "analysis")

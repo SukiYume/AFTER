@@ -17,8 +17,8 @@ def _gaussian(x, amp, mu, sigma, offset):
     return amp * np.exp(-((x - mu) ** 2) / (2 * sigma**2)) + offset
 
 
-def _fit_gaussian(x, y, snr_min=3.0):
-    """对一维轮廓做鲁棒高斯拟合。
+def _fit_gaussian(x, y):
+    """直接拟合一维高斯，返回宽度和协方差误差。
 
     参数
     ----------
@@ -26,8 +26,6 @@ def _fit_gaussian(x, y, snr_min=3.0):
         自变量（时间采样索引或频率 MHz）。
     y : ndarray
         因变量（强度轮廓，应已减基线）。
-    snr_min : float
-        峰值低于 snr_min × MAD 噪声时跳过拟合。
 
     返回
     -------
@@ -50,12 +48,9 @@ def _fit_gaussian(x, y, snr_min=3.0):
     order  = np.argsort(xf)
     xf, yf = xf[order], yf[order]
 
-    # 粗略 SNR 检查: 峰值 / MAD 噪声
+    # 初值和参数边界；测量质量由返回误差及爆发 S/N 评估。
     med      = np.median(yf)
-    mad      = np.median(np.abs(yf - med)) * 1.4826
     peak_val = np.max(yf)
-    if mad > 0 and (peak_val - med) / mad < snr_min:
-        return nan_result
 
     # 初始参数估计
     peak_idx = np.argmax(yf)
@@ -80,9 +75,9 @@ def _fit_gaussian(x, y, snr_min=3.0):
         0,
         xf[0] - 0.5 * dx,
         np.abs(xf[1] - xf[0]) * 0.1,
-        med - 3 * max(mad, abs(amp0)),
+        med - 3 * np.ptp(yf),
     ]
-    bounds_hi = [amp0 * 5, xf[-1] + 0.5 * dx, dx, med + 3 * max(mad, abs(amp0))]
+    bounds_hi = [amp0 * 5, xf[-1] + 0.5 * dx, dx, med + 3 * np.ptp(yf)]
 
     try:
         popt, pcov = curve_fit(
@@ -97,21 +92,11 @@ def _fit_gaussian(x, y, snr_min=3.0):
         return nan_result
 
     amp_fit, mu_fit, sigma_fit, _ = popt
-
-    # 拟合质量检验: 拟合的振幅应该是正数，且 sigma 合理
-    if amp_fit <= 0 or sigma_fit <= 0:
-        return nan_result
-
-    # 拟合残差检验: 残差 rms 不应超过峰值的 50%
-    residual = yf - _gaussian(xf, *popt)
-    res_rms  = np.std(residual)
-    if res_rms > 0.5 * amp_fit:
+    if not np.all(np.isfinite(popt)) or amp_fit <= 0 or sigma_fit <= 0:
         return nan_result
 
     # 从协方差矩阵提取误差
     perr = np.sqrt(np.diag(pcov))
-    if not np.all(np.isfinite(perr)):
-        return nan_result
 
     fwhm     = 2.3548200 * sigma_fit  # 2√(2ln2) × σ
     fwhm_err = 2.3548200 * perr[2]
@@ -318,17 +303,20 @@ def calc_burst_properties(
         width_err = 0.0
 
     # ---- 高斯拟合: 时间轮廓宽度 (ms) ----
-    # 对减去噪声均值后的爆发轮廓做高斯拟合
-    burst_net                  = burst_profile - noise_mean
-    t_samples                  = np.arange(len(burst_net), dtype=float)
-    w_gauss, w_gauss_err, _, _ = _fit_gaussian(t_samples, burst_net)
-    # 转换为毫秒
-    if np.isfinite(w_gauss):
-        width_gauss     = w_gauss * time_reso * 1e3
-        width_gauss_err = w_gauss_err * time_reso * 1e3
-    else:
-        width_gauss     = np.nan
-        width_gauss_err = np.nan
+    # 对框内净成分沿频率积分；背景取框外时段的逐通道均值。
+    gaussian_selected = selected.copy()
+    gaussian_selected[:fs] = False
+    gaussian_selected[fe:] = False
+    background = _finite_mean(data[noise_mask], axis=0)
+    gaussian_selected &= np.isfinite(background) & np.isfinite(freq)
+    gaussian_selected &= np.all(np.isfinite(data[ts:te]), axis=0)
+    component = data[ts:te, gaussian_selected] - background[gaussian_selected]
+    width_gauss = width_gauss_err = np.nan
+    if np.any(gaussian_selected):
+        channel_width = np.abs(np.gradient(freq)) if freq.size > 1 else np.ones_like(freq)
+        burst_net = np.sum(component * channel_width[gaussian_selected], axis=1)
+        time_ms = np.arange(te - ts, dtype=float) * time_reso * 1e3
+        width_gauss, width_gauss_err, _, _ = _fit_gaussian(time_ms, burst_net)
 
     # ---- 频率范围 ----
     freq_edges = (
@@ -340,15 +328,12 @@ def calc_burst_properties(
     bandwidth = freq_high - freq_low
 
     # ---- 高斯拟合: 频率带宽 (MHz) ----
-    # 对爆发频率谱(时间平均)减去"噪声区逐通道平均谱"做高斯拟合. 逐通道基线
-    # 比全局 scalar noise_mean 更准 — 不同频道的仪器基线不同.
-    noise_spectrum               = _finite_mean(data[noise_mask][:, selected], axis=0)
-    burst_spectrum               = _finite_mean(data[ts:te, selected], axis=0) - noise_spectrum
-    freq_arr                     = freq[selected]
-    bw_gauss, bw_gauss_err, _, _ = _fit_gaussian(freq_arr, burst_spectrum)
-    if not np.isfinite(bw_gauss):
-        bw_gauss     = np.nan
-        bw_gauss_err = np.nan
+    bandwidth_gauss = bandwidth_gauss_err = np.nan
+    if np.any(gaussian_selected):
+        burst_spectrum = np.sum(component, axis=0) * time_reso * 1e3
+        bandwidth_gauss, bandwidth_gauss_err, _, _ = _fit_gaussian(
+            freq[gaussian_selected], burst_spectrum,
+        )
 
     return {
         "properties_status": "ok",
@@ -370,8 +355,8 @@ def calc_burst_properties(
         "freq_low": float(freq_low),
         "freq_high": float(freq_high),
         "bandwidth": float(bandwidth),
-        "bandwidth_gauss": float(bw_gauss),
-        "bandwidth_gauss_err": float(bw_gauss_err),
+        "bandwidth_gauss": float(bandwidth_gauss),
+        "bandwidth_gauss_err": float(bandwidth_gauss_err),
     }
 
 # fmt: on

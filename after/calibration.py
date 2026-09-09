@@ -249,74 +249,10 @@ def process_one_burst(
     }
     calibration_signature = signature(calibration_inputs)
     if os.path.exists(out_h5):
-        try:
-            with h5py.File(out_h5, "r") as existing:
-                required   = {"data", "freq", "rfi_mask", "rfi_channel", "gain", "gain_err"}
-                provenance = {
-                    "calibration_beam",
-                    "calibration_fits",
-                    "calibration_npz",
-                    "noise_period_s",
-                    "npol",
-                }
-                requested_crop = (
-                    0 if time_crop_samples is None else int(time_crop_samples)
-                )
-                existing_crop = int(existing.attrs.get("time_crop_samples", 0))
-                requested_output_samples = (
-                    0 if output_time_samples is None else int(output_time_samples)
-                )
-                existing_output_samples = int(
-                    existing.attrs.get("output_time_samples", 0)
-                )
-                target_matches = target_time_reso is None or np.isclose(
-                    float(existing.attrs.get("time_reso", np.nan)),
-                    target_time_reso,
-                    rtol = 1e-9,
-                    atol = 1e-12,
-                )
-                down_time_matches = down_time is None or int(
-                    existing.attrs.get("down_time", 0)
-                ) == int(down_time)
-                down_freq_matches = down_freq is None or int(
-                    existing.attrs.get("down_freq", 0)
-                ) == int(down_freq)
-                noise_period_matches = np.isclose(
-                    float(existing.attrs.get("noise_period_s", np.nan)),
-                    noise_period_s,
-                    rtol = 0.0,
-                    atol = 1e-12,
-                )
-                complete_shapes = False
-                if required.issubset(existing.keys()):
-                    data_shape = existing["data"].shape
-                    if len(data_shape) == 3 and data_shape[0] == 4:
-                        complete_shapes = (
-                            data_shape[1] > 0 and data_shape[2] > 0
-                            and existing["freq"].shape == (data_shape[2],)
-                            and existing["rfi_mask"].shape == data_shape[1:]
-                            and all(existing[name].shape == (data_shape[2],)
-                                    for name in ("rfi_channel", "gain", "gain_err"))
-                            and existing.attrs.get("nsamp") == data_shape[1]
-                            and existing.attrs.get("nchan") == data_shape[2]
-                        )
-                if (
-                    required.issubset(existing.keys())
-                    and provenance.issubset(existing.attrs.keys())
-                    and requested_crop == existing_crop
-                    and requested_output_samples == existing_output_samples
-                    and target_matches
-                    and down_time_matches
-                    and down_freq_matches
-                    and noise_period_matches
-                    and existing.attrs.get("calibration_signature") == calibration_signature
-                    and complete_shapes
-                ):
-                    print(f"  [跳过] {out_h5} 已存在")
-                    return
-        except (OSError, KeyError, TypeError, ValueError, AttributeError):
-            pass
-        print(f"  [重写] {out_h5} 输入、参数、代码或产物完整性已变化")
+        with h5py.File(out_h5, "r") as existing:
+            if existing.attrs["calibration_signature"] == calibration_signature:
+                print(f"  [跳过] {out_h5} 输入及定标配置一致")
+                return
 
     with h5py.File(h5_input_path, "r") as f:
         data_dataset = f["data"]
@@ -335,7 +271,7 @@ def process_one_burst(
     time_reso_raw       = float(np.asarray(attrs["time_reso"]).item())
     nchan_raw           = int(np.asarray(attrs["nchan"]).item())
     input_npol          = int(raw_data.shape[1])
-    declared_npol       = int(np.asarray(attrs.get("npol", input_npol)).item())
+    declared_npol       = int(np.asarray(attrs["npol"]).item())
     if declared_npol != input_npol:
         raise ValueError(
             f"H5 npol 属性为 {declared_npol}，但 data 实际有 {input_npol} 路"
@@ -541,10 +477,6 @@ def process_one_burst(
         "nsamp": nsamp_ds,
         "dm": attrs["dm"],
         "beam": beam,
-        "calibration_beam": beam,
-        "calibration_fits": os.path.basename(cal_fits_path),
-        "calibration_npz": os.path.basename(cal_npz_path),
-        "noise_period_s": noise_period_s,
         "npol": input_npol,
         "calibration_signature": calibration_signature,
         "calibration_inputs": json.dumps(calibration_inputs, ensure_ascii=False, sort_keys=True),

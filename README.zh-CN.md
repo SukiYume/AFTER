@@ -169,6 +169,8 @@ base project name date beam dm time
 
 每行对应的原始数据目录为 `/<base>/<project>/<name>/<date>/`。`time` 是相对观测起点的已确认 TOA 秒数，消色散参考频率为所用频率轴的最高频率。完整列定义见[批处理输入表](batch_processing/README.zh-CN.md#输入表)。
 
+login01 在 `/path/to/workspace/` 保存完整的逐源输入表。扩展列保留原始场次、逐行裁切长度、精确采样窗口和输出日期。配套定标表支持按时期记录 DM、坐标和保存后的时间分辨率。
+
 ```bash
 python batch_processing/batch_cut_burst_data.py \
   --burst-txt /path/to/catalogs/FRBXXXX_Burst.txt \
@@ -295,11 +297,11 @@ attrs: start_sample, file_mjd, toa_sec, time_reso, npol, nchan,
 
 ### 观测摘要
 
-批量裁切为每个日期目录生成 `obs_info.json`。一致的 beam、DM 和切片长度保留为标量，混合取值写成列表，每个 burst 条目也保留自身取值。
+每个日期目录的 `obs_info.json` 固定包含 `source_name`、`observation_date`、`obs_start_mjd`、`obs_duration_sec`、`observations` 和 `bursts` 六个顶层字段。
 
-新切片保存 `obs_duration_sec`、`obs_duration_method`、`raw_file_count`、`raw_first_file`、`raw_last_file`、`raw_data_path`、`raw_data_host`、`source_name` 和 `observation_date`。记录数据的曝光时长根据所选波束的 FITS 文件数和首文件采样参数估算，末文件采用实际长度；估算假定中间文件等长。
+`observations` 保存逐场次的波束、原始起点、曝光时长及估算方法、原始文件位置和首尾采样数。`raw_data_quality` 保存场次的数据质量说明。曝光由所选 FITS 的采样数估算，中间文件按首文件长度计算，末文件使用实际长度。顶层 `obs_duration_sec` 计算各场次时间区间的并集，同时观测的多个波束计时一次。
 
-JSON 还包含 `output_data_path` 和 `observations` 列表，关联每个原始路径、波束与曝光时长。复用的裁切 H5 保留自身属性。旧 H5 缺少曝光元数据时，重新生成 JSON 会在观测起点一致的条件下保留已回填值。
+`bursts` 每条仅包含 `file` 和相对顶层 `obs_start_mjd` 的 `toa_sec`。每个切片的 beam、DM、形状和分辨率保存在 H5 中。`write_obs_info_json(output_dir, observations, source_name, observation_date)` 使用调用者提供的完整场次记录和当前 H5 生成新 JSON。批处理在全部分组完成后统一写入各日期的摘要。
 
 ### 定标 H5
 
@@ -310,11 +312,14 @@ rfi_mask:    (nsamp, nchan), bool
 rfi_channel: (nchan,), bool
 gain:        (nchan,), K/Jy
 gain_err:    (nchan,), K/Jy
-attrs: time_reso_raw, time_reso, down_time, down_freq,
-       dm, beam, ra, dec, calibration_beam,
-       calibration_fits, calibration_npz, noise_period_s, npol,
+attrs: file_mjd, obs_start_mjd, start_sample, toa_sec,
+       time_reso_raw, time_reso, down_time, down_freq,
+       plot_down_time, plot_down_freq, nchan_raw, nsamp_raw, nchan, nsamp,
+       dm, beam, npol, ra, dec, rfi_fraction,
        calibration_signature, calibration_inputs
 ```
+
+定标输入文件、噪声管周期和处理配置统一记录在 `calibration_inputs` 中。裁剪模式保存相应的源坐标和裁剪位置。读取程序直接使用当前格式规定的 H5 属性。
 
 数据集保存四个平面，`npol` 记录原始观测产品数。`npol=2` 时，Stokes I 是有效科学产品，Q 平面保存两路功率差，U/V 为零值占位。RM 和偏振测量要求 `npol=4`，此时 I/Q/U/V 均参与分析。
 

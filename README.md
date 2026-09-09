@@ -169,6 +169,8 @@ base project name date beam dm time
 
 Each row resolves raw data under `/<base>/<project>/<name>/<date>/`. `time` is the confirmed TOA in seconds from the observation start, with the highest frequency as the dedispersion reference. See the [batch input table](batch_processing/README.md#input-table) for column definitions.
 
+login01 keeps consolidated per-source inputs in `/path/to/workspace/`. Named extension columns preserve the raw scan, per-row cut length, exact sample window, and output date. The companion calibration table supports date-dependent DM, coordinates, and saved time resolution.
+
 ```bash
 python batch_processing/batch_cut_burst_data.py \
   --burst-txt /path/to/catalogs/FRBXXXX_Burst.txt \
@@ -295,11 +297,11 @@ For a cut extending before the observation start, `start_sample` remains negativ
 
 ### Observation summary
 
-Batch cutting writes `obs_info.json` for each date directory. Uniform beam, DM, and segment-length values remain scalars; mixed values become lists, and each burst entry retains its own values.
+Each date directory's `obs_info.json` has six top-level fields: `source_name`, `observation_date`, `obs_start_mjd`, `obs_duration_sec`, `observations`, and `bursts`.
 
-New cuts store `obs_duration_sec`, `obs_duration_method`, `raw_file_count`, `raw_first_file`, `raw_last_file`, `raw_data_path`, `raw_data_host`, `source_name`, and `observation_date`. Recorded exposure is estimated from the selected beam's FITS count and the first file's sampling parameters, with the last file's actual length included. The estimate assumes equal-length intermediate files.
+`observations` stores each scan's beam, raw start, exposure and estimation method, raw file location, and first/last sample counts. `raw_data_quality` carries scan quality notes. Exposure uses the selected FITS sample counts, assumes equal intermediate file lengths, and uses the actual last-file length. The top-level `obs_duration_sec` measures the union of scan intervals, counting simultaneous beams once.
 
-The JSON also contains `output_data_path` and an `observations` list that associates each raw path and beam with its exposure. Reused cut H5 files keep their attributes. When an older H5 lacks exposure metadata, regenerating the JSON preserves backfilled values if the observation start still matches.
+Each `bursts` entry contains only `file` and `toa_sec`, measured from the top-level `obs_start_mjd`. Each cut's beam, DM, shape, and resolution remain in its H5. `write_obs_info_json(output_dir, observations, source_name, observation_date)` generates a fresh JSON from the caller's complete scan records and current H5 files. Batch processing writes each date summary after all groups finish.
 
 ### Calibrated H5
 
@@ -310,11 +312,14 @@ rfi_mask:    (nsamp, nchan), bool
 rfi_channel: (nchan,), bool
 gain:        (nchan,), K/Jy
 gain_err:    (nchan,), K/Jy
-attrs: time_reso_raw, time_reso, down_time, down_freq,
-       dm, beam, ra, dec, calibration_beam,
-       calibration_fits, calibration_npz, noise_period_s, npol,
+attrs: file_mjd, obs_start_mjd, start_sample, toa_sec,
+       time_reso_raw, time_reso, down_time, down_freq,
+       plot_down_time, plot_down_freq, nchan_raw, nsamp_raw, nchan, nsamp,
+       dm, beam, npol, ra, dec, rfi_fraction,
        calibration_signature, calibration_inputs
 ```
+
+Calibration input files, the noise-diode period, and processing settings are recorded together in `calibration_inputs`. Cropping modes also record their source coordinates and crop positions. Readers directly use the H5 attributes required by the current format.
 
 The dataset stores four planes, and `npol` records the number of original observation products. For `npol=2`, Stokes I is the valid science product; the Q plane stores the two-auto-power difference and U/V are zero placeholders. RM and polarization measurements require `npol=4`, for which all I/Q/U/V planes participate in analysis.
 

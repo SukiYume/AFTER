@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import json
 import h5py
 import numpy as np
 import pytest
@@ -128,16 +129,14 @@ def test_calibrate_to_iquv_rejects_unsupported_product_count():
         )
 
 
-def test_calibration_rewrites_incomplete_output_with_provenance(monkeypatch, tmp_path):
+def test_calibration_writes_current_output_with_provenance(monkeypatch, tmp_path):
     input_path = _write_cut_h5(
         tmp_path / "FRBTEST-20260728-M02-0001-000000000.h5",
-        include_npol = False,
+        include_npol = True,
     )
     output_dir = tmp_path / "cal"
     output_dir.mkdir()
     output_path = output_dir / f"{input_path.stem}_cal.h5"
-    with h5py.File(output_path, "w") as h5:
-        h5.create_dataset("data", data=np.zeros((1,), dtype=np.float32))
 
     _stub_calibration_dependencies(monkeypatch, nchan=4)
     _process_burst(
@@ -152,10 +151,12 @@ def test_calibration_rewrites_incomplete_output_with_provenance(monkeypatch, tmp
     assert not Path(f"{output_path}.tmp").exists()
     with h5py.File(output_path, "r") as h5:
         assert {"data", "freq", "rfi_mask", "gain", "gain_err"} <= set(h5)
-        assert h5.attrs["calibration_beam"] == 2
-        assert h5.attrs["calibration_fits"] == "M02_0001.fits"
-        assert h5.attrs["calibration_npz"] == "tcal.npz"
-        assert h5.attrs["noise_period_s"] == 0.2
+        assert h5.attrs["beam"] == 2
+        import json
+        inputs = json.loads(h5.attrs["calibration_inputs"])
+        assert inputs["noise_period_s"] == 0.2
+        assert "calibration_beam" not in h5.attrs
+        assert "calibration_fits" not in h5.attrs
         assert h5.attrs["npol"] == 2
         assert h5["data"].shape == (4, 8, 4)
         assert h5.attrs["nsamp"] == 8
@@ -244,7 +245,7 @@ def test_calibration_reuses_matching_output_and_rewrites_changed_period(
     _process_burst(input_path, output_dir, nchan=4, noise_period_s=0.4)
     assert calibrated_shapes == [(16, 2, 4), (16, 2, 4)]
     with h5py.File(output_dir / "FRBTEST_cal.h5", "r") as h5:
-        assert h5.attrs["noise_period_s"] == 0.4
+        assert json.loads(h5.attrs["calibration_inputs"])["noise_period_s"] == 0.4
 
 
 def test_calibration_rejects_non_integer_target_time_ratio(tmp_path):
@@ -325,7 +326,15 @@ def test_calibration_reruns_when_scientific_inputs_change(monkeypatch, tmp_path,
     with h5py.File(output_dir / "FRBTEST_cal.h5") as handle:
         assert handle.attrs["ra"] == arguments[4]
         assert handle.attrs["dec"] == arguments[5]
-        assert handle.attrs["calibration_beam"] == arguments[6]
-        assert handle.attrs["calibration_npz"] == Path(arguments[8]).name
+        assert handle.attrs["beam"] == arguments[6]
+        assert Path(json.loads(handle.attrs["calibration_inputs"])["calibration_npz"]["path"]).name == Path(arguments[8]).name
 
 # fmt: on
+
+
+def test_calibration_requires_current_input_metadata(monkeypatch, tmp_path):
+    input_path = _write_cut_h5(tmp_path / "FRBTEST.h5", include_npol=False)
+    _stub_calibration_dependencies(monkeypatch, nchan=4)
+    with pytest.raises(KeyError, match="npol"):
+        _process_burst(input_path, tmp_path / "cal", nchan=4)
+    assert not list((tmp_path / "cal").glob("*.h5"))

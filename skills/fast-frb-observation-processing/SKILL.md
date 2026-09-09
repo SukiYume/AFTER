@@ -88,7 +88,7 @@ For TOAs obtained from search figures:
 5. For each accepted merge, write the midpoint to two decimals. Check the actual sample window around the rounded midpoint against every original signal, its visible width, and background margins. Use separate cuts or an accepted longer segment when coverage fails.
 6. Preserve the original-to-final mapping when rounded TOAs share a cut. Record merges and final distinct cut centers.
 
-Configure `DATA_PATH`, `SAVE_PATH`, `TOA_FILE`, `DM`, `SEGMENT_LENGTH`, `FRB_NAME`, `DATE`, `BEAM`, and worker count in `after/cut_burst_data.py`, then run its module or root launcher. A named configured remote script receives its supported inputs directly. An imported workflow can use `read_obs_info`, `calc_dispersion_shift`, `cut_one_burst`, and `save_obs_json`; include the matching calibration FITS in the output.
+Configure `DATA_PATH`, `SAVE_PATH`, `TOA_FILE`, `DM`, `SEGMENT_LENGTH`, `FRB_NAME`, `DATE`, `BEAM`, and worker count in `after/cut_burst_data.py`, then run its module or root launcher. A named configured remote script receives its supported inputs directly. An imported workflow can use `read_obs_info`, `calc_dispersion_shift`, `cut_one_burst`, and `save_obs_json(output_dir, observations, source_name, observation_date)`. Supply complete scan records and write each date summary after all its cut groups finish; include the matching calibration FITS in the output.
 
 Compare output counts with final distinct, in-range cut centers. Check shapes, DM, effective cut duration, timing metadata, `cut_signature`, and `obs_info.json`. Preserve negative `start_sample` and the `n#########` filename token. Inspect cuts around merged signals to verify coverage.
 

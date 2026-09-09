@@ -50,10 +50,8 @@ def test_cut_before_observation_start_keeps_logical_time(monkeypatch, tmp_path):
     assert not list(tmp_path.glob("*.tmp"))
     with h5py.File(output, "r") as h5:
         assert h5.attrs["start_sample"] == -2
-        assert h5.attrs["obs_duration_sec"] == 16.0
-        assert h5.attrs["raw_file_count"] == 1
-        assert h5.attrs["observation_date"] == "20260728"
-        assert h5.attrs["source_name"] == "FRBTEST"
+        from after.obs_metadata import CUT_FIELDS
+        assert set(h5.attrs) == set(CUT_FIELDS)
         assert np.isclose(
             h5.attrs["file_mjd"],
             60000.0 - 2.0 / 86400.0,

@@ -41,6 +41,22 @@ except ImportError:
 C_M_S = 299_792_458.0
 
 
+def profile_noise_statistics(profile, noise_mask):
+    """从脉冲外有限采样估计基线和 MAD 噪声，供时间选样共用。"""
+    finite_noise = profile[noise_mask & np.isfinite(profile)]
+    if finite_noise.size:
+        center = float(np.nanmedian(finite_noise))
+        sigma = float(1.4826 * np.nanmedian(np.abs(finite_noise - center)))
+        if not np.isfinite(sigma) or sigma <= 0:
+            sigma = float(np.nanstd(finite_noise))
+    else:
+        center = 0.0
+        sigma = 0.0
+    if not np.isfinite(sigma) or sigma <= 0:
+        sigma = np.finfo(np.float64).eps
+    return center, sigma
+
+
 # ============================================================
 # RM 合成
 # ============================================================

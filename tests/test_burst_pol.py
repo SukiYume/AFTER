@@ -5,6 +5,20 @@ import numpy as np
 from after import burst_pol
 
 
+def test_profile_noise_statistics_ignores_signal_and_invalid_noise():
+    profile = np.array([1.0, 2.0, 3.0, 100.0, np.nan, np.inf, 1e6])
+    noise_mask = np.array([True, True, True, True, True, True, False])
+    center, sigma = burst_pol.profile_noise_statistics(profile, noise_mask)
+    assert center == 2.5
+    assert sigma == 1.4826
+    assert burst_pol.profile_noise_statistics(np.ones(3), np.ones(3, dtype=bool)) == (
+        1.0, np.finfo(np.float64).eps,
+    )
+    assert burst_pol.profile_noise_statistics(profile, np.zeros(7, dtype=bool)) == (
+        0.0, np.finfo(np.float64).eps,
+    )
+
+
 def test_analyze_pol_uses_noncontiguous_boolean_time_gate(monkeypatch, tmp_path):
     captured = {}
 

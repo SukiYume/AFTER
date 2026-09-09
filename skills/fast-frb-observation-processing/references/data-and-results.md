@@ -22,7 +22,7 @@ Check array dimensions, finite positive frequencies, timing, beam, observation, 
 
 Calibrated two-product files store four planes for compatibility: Q is the auto-power difference and U/V are placeholders. Use the I-only science path for these observations.
 
-Current detection, analysis, and common-RM consumers read the lowercase H5 attribute `npol`; an uppercase `NPOL` alone leaves the four-product fallback active. For accepted legacy H5 with missing or conflicting lowercase metadata, establish the count from the original observation, make an isolated input copy, and write the verified integer to `attrs["npol"]` in that copy. Preserve its data, labels, and RFI products, and record the original file identity, evidence, and metadata change. Verify the corrected copy before processing. Resolve unknown product counts before invoking a path that would use the four-product fallback.
+Current detection, analysis, and common-RM consumers require the lowercase H5 attribute `npol`. Use files that satisfy the current data contract. Metadata migration is a separate, explicitly authorized operation; normal processing reads the required fields directly.
 
 ## Calibration checks
 
@@ -30,7 +30,7 @@ Record and compare the requested beam, RA/DEC, calibration FITS, NPZ, gain table
 
 Calibration defaults `down_time=None` and `down_freq=None` select plot-friendly saved resolution. Resolve the actual factors from the input resolution and requested measurement before accepting those defaults.
 
-Verify `data`, `freq`, `rfi_mask`, `rfi_channel`, `gain`, and `gain_err`. Check `time_reso_raw`, `time_reso`, `down_time`, `down_freq`, `nchan_raw`, `nchan`, `npol`, `dm`, `beam`, `ra`, `dec`, `noise_period_s`, `calibration_beam`, `calibration_fits`, and `calibration_npz` against the run settings.
+Verify `data`, `freq`, `rfi_mask`, `rfi_channel`, `gain`, and `gain_err`. Check `time_reso_raw`, `time_reso`, `down_time`, `down_freq`, `nchan_raw`, `nchan`, `npol`, `dm`, `beam`, `ra`, and `dec` against the run settings. Read calibration files and `noise_period_s` from `calibration_inputs`.
 
 Check `calibration_signature` and `calibration_inputs` for source-H5 content, coordinates/beam, folded calibration and Tcal arrays, calibration assets, resolution/crops, RFI, and processing source. Use the rerun reference to decide which products remain reusable.
 

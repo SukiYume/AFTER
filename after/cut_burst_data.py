@@ -25,7 +25,7 @@ import h5py
 import numpy as np
 from astropy.io import fits
 
-from .obs_metadata import write_obs_info_json
+from .obs_metadata import observation_record, write_obs_info_json
 from .provenance import array_sha256, code_signature, file_identity, signature
 
 
@@ -69,6 +69,7 @@ def read_obs_info(data_path, file_list):
         "obs_duration_sec": duration,
         "obs_duration_method": "file_count_first_header_last_file_corrected",
         "raw_file_count": len(file_list),
+        "last_file_nsamp": last_nsamp,
         "raw_first_file": file_list[0],
         "raw_last_file": file_list[-1],
         "raw_data_path": os.path.abspath(data_path),
@@ -195,6 +196,8 @@ def cut_one_burst(
     frb_name,
     date,
     beam,
+    start_sample=None,
+    output_start_mjd=None,
 ):
     """切一个爆发并消色散，保存为 h5 文件。"""
     time_reso = info["time_reso"]
@@ -202,9 +205,18 @@ def cut_one_burst(
     C         = max_shift
 
     # 到达时间对应的采样点 B；切取范围 [B - A/2, B + A/2 + C)
-    B            = int(toa_sec / time_reso)
-    start_sample = B - A // 2
+    B = int(toa_sec / time_reso)
+    if start_sample is None:
+        start_sample = B - A // 2
+    else:
+        start_sample = int(start_sample)
+        B = start_sample + A // 2
+        if not start_sample <= toa_sec / time_reso < start_sample + A:
+            raise ValueError("The TOA must fall inside the explicit sample window")
     total_length = A + C
+    observation_start = info["start_mjd"] if output_start_mjd is None else float(output_start_mjd)
+    origin_offset = round((info["start_mjd"] - observation_start) * 86400 / time_reso)
+    output_start_sample = start_sample + origin_offset
 
     file_nsamp = info["file_nsamp"]
     total_obs  = file_nsamp * len(file_list)
@@ -217,13 +229,15 @@ def cut_one_burst(
     # 文件命名: 起点非负时为 9 位数字，负值为 n + 9 位绝对值。
     fits_number = B // file_nsamp + 1
     start_token = (
-        f"n{abs(start_sample):09d}" if start_sample < 0 else f"{start_sample:09d}"
+        f"n{abs(output_start_sample):09d}" if output_start_sample < 0 else f"{output_start_sample:09d}"
     )
     h5_name = f"{frb_name}-{date}-M{beam:02d}-{fits_number:04d}-{start_token}.h5"
     h5_path = os.path.join(save_path, h5_name)
     cut_signature = signature({
         "raw_files": [file_identity(os.path.join(data_path, name)) for name in file_list],
         "dm": float(dm), "toa_sec": float(toa_sec), "segment_length": int(A),
+        "start_sample": int(start_sample),
+        "output_start_mjd": float(observation_start),
         "time_reso": float(time_reso), "start_mjd": float(info["start_mjd"]),
         "npol": int(info["npol"]), "nchan": int(info["nchan"]),
         "file_nsamp": int(info["file_nsamp"]), "beam": int(beam),
@@ -232,18 +246,10 @@ def cut_one_burst(
         "code_sha256": code_signature(__file__),
     })
     if os.path.exists(h5_path):
-        try:
-            with h5py.File(h5_path, "r") as existing:
-                if (
-                    "data" in existing and "freq" in existing
-                    and existing["data"].shape == (A, info["npol"], info["nchan"])
-                    and existing.attrs.get("cut_signature") == cut_signature
-                ):
-                    print(f"  [跳过] {h5_name} 已存在")
-                    return
-        except OSError:
-            pass
-        print(f"  [重写] {h5_name} 输入、参数、代码或产物完整性已变化")
+        with h5py.File(h5_path, "r") as existing:
+            if existing.attrs["cut_signature"] == cut_signature:
+                print(f"  [跳过] {h5_path} 输入及裁切配置一致")
+                return
 
     segment          = extract_segment(data_path, file_list, info, start_sample, total_length)
     data_dedispersed = dedisperse(segment, shifts, A)
@@ -259,25 +265,17 @@ def cut_one_burst(
                 "data", data=data_dedispersed, compression="gzip", compression_opts=4
             )
             f.create_dataset("freq", data=info["freq"])
-            f.attrs["start_sample"]   = start_sample  # 可为负，表示左侧补零后的逻辑起点
+            f.attrs["start_sample"]   = output_start_sample
             f.attrs["file_mjd"]       = file_mjd      # 本文件第 0 个采样对应的 MJD
-            f.attrs["toa_sec"]        = toa_sec
+            f.attrs["toa_sec"]        = toa_sec + origin_offset * time_reso
             f.attrs["time_reso"]      = time_reso
             f.attrs["npol"]           = info["npol"]
             f.attrs["nchan"]          = info["nchan"]
             f.attrs["segment_length"] = A
-            f.attrs["obs_start_mjd"]  = info["start_mjd"]
+            f.attrs["obs_start_mjd"]  = observation_start
             f.attrs["beam"]           = beam
             f.attrs["dm"]             = dm
             f.attrs["cut_signature"]  = cut_signature
-            f.attrs["source_name"]    = frb_name
-            f.attrs["observation_date"] = str(date)
-            for key in (
-                "obs_duration_sec", "obs_duration_method", "raw_file_count",
-                "raw_first_file", "raw_last_file", "raw_data_path", "raw_data_host",
-            ):
-                if key in info:
-                    f.attrs[key] = info[key]
         os.replace(temp_path, h5_path)
     finally:
         if os.path.exists(temp_path):
@@ -286,11 +284,9 @@ def cut_one_burst(
     print(f"  [完成] {h5_name}")
 
 
-def save_obs_json(output_dir):
-    """扫描每个 burst H5 的属性，生成可表达混合配置的 obs_info.json。"""
-    json_path = write_obs_info_json(output_dir)
-    if json_path is not None:
-        print(f"  [JSON] {json_path}")
+def save_obs_json(output_dir, observations, source_name, observation_date):
+    """Write the cut index and the supplied raw observation records."""
+    return write_obs_info_json(output_dir, observations, source_name, observation_date)
 
 
 if __name__ == "__main__":
@@ -375,7 +371,7 @@ if __name__ == "__main__":
             cut_one_burst(*args)
 
     # 7. 汇总 obs_info.json
-    save_obs_json(SAVE_PATH)
+    save_obs_json(SAVE_PATH, [observation_record(info, BEAM)], FRB_NAME, DATE)
 
     print("全部完成")
 

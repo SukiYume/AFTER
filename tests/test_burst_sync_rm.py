@@ -44,6 +44,7 @@ def _write_synthetic_cal_h5(path, rm, pa_offset_deg, seed):
         # Deliberately mark every pixel. The joint-RM script must never read it.
         handle.create_dataset("rfi_mask", data=np.ones((nsamp, nchan), dtype=bool))
         handle.attrs["bursts"]    = json.dumps([region])
+        handle.attrs["npol"] = 4
         handle.attrs["time_reso"] = 0.001
         handle.attrs["down_time"] = 1
         handle.attrs["down_freq"] = 1

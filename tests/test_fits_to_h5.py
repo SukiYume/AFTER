@@ -30,7 +30,8 @@ def test_parse_old_filename_accepts_negative_start_token():
 
 
 def test_convert_preserves_negative_start_token(monkeypatch, tmp_path):
-    fits_path = tmp_path / "FRBTEST-20260728-M01-0001-n000000123.fits"
+    fits_path = tmp_path / "FRBTEST-20260728-M01-0001-n000000002.fits"
+    fits_path.touch()
     captured  = {}
     monkeypatch.setattr(
         fits_to_h5,
@@ -47,7 +48,7 @@ def test_convert_preserves_negative_start_token(monkeypatch, tmp_path):
         (
             fits_path,
             tmp_path / "output",
-            [],
+            [{"beam": 1, "time": 0.002, "dm": 1200.}],
             {
                 "time_reso": 0.001,
                 "file_nsamp": 16,
@@ -60,8 +61,8 @@ def test_convert_preserves_negative_start_token(monkeypatch, tmp_path):
         )
     )
 
-    assert result == "ok_no_catalog_match"
-    assert captured["filename"] == ("FRBTEST-20260728-M01-0001-n000000123.h5")
+    assert result == "ok"
+    assert captured["filename"] == ("FRBTEST-20260728-M01-0001-n000000002.h5")
 
 
 def test_is_date_dir_accepts_split_suffix(tmp_path):
@@ -72,29 +73,16 @@ def test_is_date_dir_accepts_split_suffix(tmp_path):
     assert not fits_to_h5.is_date_dir(tmp_path / "20200730_extra")
 
 
-def test_parse_burst_catalog_accepts_legacy_six_column_format(tmp_path):
+def test_parse_burst_catalog_uses_the_current_seven_column_format(tmp_path):
     catalog_path = tmp_path / "FRB190520_Burst.txt"
     catalog_path.write_text(
-        "name beam project dm date time\n"
-        "FRB190520 1 RawFRB190520 1200 20200730_2 267.49\n",
+        "base project name date beam dm time\n"
+        "data31 RawFRB190520 FRB190520 20200730_2 1 1200 267.49\n",
         encoding="utf-8",
     )
-
-    catalog = fits_to_h5.parse_burst_catalog(tmp_path, "FRB190")
-
-    assert catalog == {
-        "FRB190520": [
-            {
-                "base": "",
-                "project": "RawFRB190520",
-                "name": "FRB190520",
-                "date": "20200730_2",
-                "beam": 1,
-                "dm": 1200.0,
-                "time": 267.49,
-            }
-        ]
-    }
+    records = fits_to_h5.parse_burst_catalog(tmp_path, "FRB190")["FRB190520"]
+    assert records[0]["base"] == "data31"
+    assert records[0]["time"] == 267.49
 
 
 def test_save_to_h5_uses_atomic_temporary_file(tmp_path):
@@ -111,6 +99,7 @@ def test_save_to_h5_uses_atomic_temporary_file(tmp_path):
         "obs_start_mjd": 60000.0,
         "beam": 1,
         "dm": 1200.0,
+        "cut_signature": "test-input-signature",
     }
 
     output = fits_to_h5.save_to_h5(tmp_path, "burst.h5", data, meta)

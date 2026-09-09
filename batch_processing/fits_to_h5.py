@@ -24,6 +24,7 @@ cut output layout.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -41,7 +42,9 @@ SCRIPT_DIR  = Path(__file__).resolve().parent
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
-from after.obs_metadata import write_obs_info_json  # noqa: E402
+from after.obs_metadata import CUT_FIELDS, write_obs_info_json  # noqa: E402
+from after.provenance import array_sha256, code_signature, file_identity, signature  # noqa: E402
+from batch_processing.batch_cut_burst_data import read_burst_txt  # noqa: E402
 
 DEFAULT_OUTPUT_ROOT = str(PROJECT_DIR / "H5_Cut")
 DEFAULT_CATALOG_DIR = SCRIPT_DIR
@@ -64,24 +67,6 @@ def parse_old_filename(filename: str):
             "date": m.group(2),
             "beam": int(m.group(3)),
             "fits_number": int(m.group(4)),
-            "start_sample": (
-                -int(start_token[1:])
-                if start_token.startswith("n")
-                else int(start_token)
-            ),
-        }
-
-    m = re.match(
-        rf"^(.+)-({date_pattern})-(\d{{4}})-({start_pattern})\.fits$",
-        filename,
-    )
-    if m:
-        start_token = m.group(4)
-        return {
-            "frb_name": m.group(1),
-            "date": m.group(2),
-            "beam": 1,
-            "fits_number": int(m.group(3)),
             "start_sample": (
                 -int(start_token[1:])
                 if start_token.startswith("n")
@@ -119,44 +104,10 @@ def parse_burst_catalog(catalog_dir: Path, prefix: str):
     catalog : dict[str, list[dict]]
         Rows keyed by the save FRB name derived from the txt filename.
     """
-    catalog = defaultdict(list)
-    for txt_path in sorted(catalog_dir.glob(f"{prefix}*_Burst.txt")):
-        save_frb = txt_path.name[: -len("_Burst.txt")]
-        with txt_path.open("r", encoding="utf-8") as f:
-            for line_no, line in enumerate(f, start=1):
-                parts = line.split()
-                if not parts or parts[0].lower() == "base":
-                    continue
-                if parts[0].lower() in {"base", "name"}:
-                    continue
-                if len(parts) >= 7:
-                    base, project, raw_name, date, beam, dm, toa = parts[:7]
-                elif len(parts) >= 6:
-                    # 六列清单按 name beam project dm date time 解析。
-                    raw_name, beam, project, dm, date, toa = parts[:6]
-                    base = ""
-                else:
-                    print(
-                        f"[WARN] skip malformed row {txt_path.name}:{line_no}: {line.rstrip()}"
-                    )
-                    continue
-                try:
-                    catalog[save_frb].append(
-                        {
-                            "base": base,
-                            "project": project,
-                            "name": raw_name,
-                            "date": date,
-                            "beam": int(beam),
-                            "dm": float(dm),
-                            "time": float(toa),
-                        }
-                    )
-                except ValueError:
-                    print(
-                        f"[WARN] skip unparsable row {txt_path.name}:{line_no}: {line.rstrip()}"
-                    )
-    return dict(catalog)
+    return {
+        path.name[: -len("_Burst.txt")]: read_burst_txt(path)
+        for path in sorted(catalog_dir.glob(f"{prefix}*_Burst.txt"))
+    }
 
 
 def read_obs_info(cal_fits_path: Path):
@@ -173,7 +124,7 @@ def read_obs_info(cal_fits_path: Path):
             "nchan": h1["NCHAN"],
             "freq": hdul[1].data["DAT_FREQ"][0, :].astype(np.float64),
             "start_mjd": h0["STT_IMJD"]
-            + (h0.get("STT_SMJD", 0) + h0.get("STT_OFFS", 0)) / 86400.0,
+            + (h0["STT_SMJD"] + h0["STT_OFFS"]) / 86400.0,
         }
 
 
@@ -250,16 +201,8 @@ def save_to_h5(save_path: Path, filename: str, data: np.ndarray, meta: dict):
         with h5py.File(temp_path, "w") as f:
             f.create_dataset("data", data=data, compression="gzip", compression_opts=4)
             f.create_dataset("freq", data=meta["freq"])
-            f.attrs["start_sample"]   = meta["start_sample"]
-            f.attrs["file_mjd"]       = meta["file_mjd"]
-            f.attrs["toa_sec"]        = meta["toa_sec"]
-            f.attrs["time_reso"]      = meta["time_reso"]
-            f.attrs["npol"]           = meta["npol"]
-            f.attrs["nchan"]          = meta["nchan"]
-            f.attrs["segment_length"] = meta["segment_length"]
-            f.attrs["obs_start_mjd"]  = meta["obs_start_mjd"]
-            f.attrs["beam"]           = meta["beam"]
-            f.attrs["dm"]             = meta["dm"]
+            for field in CUT_FIELDS:
+                f.attrs[field] = meta[field]
         os.replace(temp_path, filepath)
     finally:
         temp_path.unlink(missing_ok=True)
@@ -292,13 +235,9 @@ def convert_one_fits(args):
     nsamp = int(data.shape[0])
     row   = match_catalog_row(name_info, nsamp, info, rows)
     if row is None:
-        toa_sec = (name_info["start_sample"] + nsamp // 2) * info["time_reso"]
-        dm      = rows[0]["dm"] if rows else np.nan
-        matched = False
-    else:
-        toa_sec = row["time"]
-        dm      = row["dm"]
-        matched = True
+        raise ValueError(f"No matching catalog row for {fits_path}")
+    toa_sec = row["time"]
+    dm = row["dm"]
 
     start_sample = name_info["start_sample"]
     meta = {
@@ -315,12 +254,14 @@ def convert_one_fits(args):
         "freq": info["freq"],
     }
 
+    meta["cut_signature"] = signature({
+        "input": file_identity(fits_path, content=True),
+        "metadata": {key: value for key, value in meta.items() if key != "freq"},
+        "freq_sha256": array_sha256(meta["freq"]),
+        "code_sha256": code_signature(__file__),
+    })
     save_to_h5(output_dir, h5_name, data, meta)
-    return "ok" if matched else "ok_no_catalog_match"
-
-
-def save_obs_json(output_dir: Path):
-    write_obs_info_json(output_dir)
+    return "ok"
 
 
 def collect_tasks(
@@ -348,15 +289,10 @@ def collect_tasks(
     print(f"Found {len(frb_dirs)} {prefix}* directories")
 
     for frb_path in frb_dirs:
-        rows         = catalog.get(frb_path.name, [])
+        rows         = catalog[frb_path.name]
         rows_by_date = defaultdict(list)
         for row in rows:
             rows_by_date[row["date"]].append(row)
-        if not rows:
-            print(
-                f"[WARN] {frb_path.name}: no catalog rows, metadata will fall back to filename"
-            )
-
         frb_count = 0
         for date_path in sorted(
             path for path in frb_path.iterdir() if is_date_dir(path)
@@ -405,6 +341,8 @@ def parse_args():
     )
     parser.add_argument("--output-root", default=DEFAULT_OUTPUT_ROOT)
     parser.add_argument("--catalog-dir", default=str(DEFAULT_CATALOG_DIR))
+    parser.add_argument("--observations-root", required=True,
+                        help="Canonical source/date/obs_info.json input root")
     parser.add_argument("--frb-prefix", default="FRB20")
     parser.add_argument("--workers", type=int, default=16)
     parser.add_argument("--overwrite", action="store_true")
@@ -447,6 +385,11 @@ def main():
         print(f"Dry run: {len(date_output_dirs)} date output directories")
         return
 
+    observations = {
+        directory: json.loads((Path(args.observations_root) / directory.parent.name
+                               / directory.name / "obs_info.json").read_text(encoding="utf-8"))
+        for directory in date_output_dirs
+    }
     print(f"Converting {len(tasks)} burst FITS with {args.workers} workers")
     if args.workers > 1 and len(tasks) > 1:
         with Pool(args.workers) as pool:
@@ -459,7 +402,9 @@ def main():
 
     print(f"Writing obs_info.json for {len(date_output_dirs)} date directories")
     for output_dir in date_output_dirs:
-        save_obs_json(output_dir)
+        metadata = observations[output_dir]
+        write_obs_info_json(output_dir, metadata["observations"],
+                            metadata["source_name"], metadata["observation_date"])
 
     print(f"Output root: {output_root}")
 

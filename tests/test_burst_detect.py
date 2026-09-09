@@ -403,9 +403,12 @@ class TestDetectionRfi:
             h5.create_dataset("data", data=data)
             h5.create_dataset("freq", data=np.linspace(1000, 1500, 512))
             h5.create_dataset("rfi_mask", data=calibration_mask)
+            h5.attrs["npol"]           = 4
             h5.attrs["time_reso"]      = 0.000393216
             h5.attrs["down_time"]      = 8
             h5.attrs["plot_down_time"] = 8
+            h5.attrs["down_freq"]      = 1
+            h5.attrs["plot_down_freq"] = 1
 
         with (
             mock.patch.object(
@@ -435,6 +438,7 @@ class TestDetectionRfi:
             h5.create_dataset("data", data=np.ones((4, 512, 512), dtype=np.float32))
             h5.create_dataset("freq", data=np.linspace(1000, 1500, 512))
             h5.create_dataset("rfi_mask", data=np.zeros((512, 512), dtype=bool))
+            h5.attrs["npol"]           = 4
             h5.attrs["time_reso"]      = 0.000393216
             h5.attrs["down_time"]      = 8
             h5.attrs["plot_down_time"] = 16

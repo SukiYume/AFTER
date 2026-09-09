@@ -52,7 +52,7 @@ import matplotlib
 import numpy as np
 import pandas as pd
 
-from .burst_pol import build_automatic_rm_grid
+from .burst_pol import build_automatic_rm_grid, profile_noise_statistics
 from .rfi import cal_rfi, robust_channel_mask
 
 matplotlib.use("Agg")
@@ -611,17 +611,7 @@ def i_only_time_candidates(
             category = RuntimeWarning,
         )
         profile = np.nanmean(values[:, good], axis=1)
-    finite_noise = profile[noise & np.isfinite(profile)]
-    if finite_noise.size:
-        noise_center = float(np.nanmedian(finite_noise))
-        noise_sigma  = float(1.4826 * np.nanmedian(np.abs(finite_noise - noise_center)))
-        if not np.isfinite(noise_sigma) or noise_sigma <= 0:
-            noise_sigma = float(np.nanstd(finite_noise))
-    else:
-        noise_center = 0.0
-        noise_sigma  = 0.0
-    if not np.isfinite(noise_sigma) or noise_sigma <= 0:
-        noise_sigma = np.finfo(np.float64).eps
+    noise_center, noise_sigma = profile_noise_statistics(profile, noise)
 
     net = np.nan_to_num(
         profile - noise_center,
@@ -914,7 +904,7 @@ def load_file_components(
             raise ValueError(
                 f"{path}: freq shape {freq.shape} does not match data {iquv.shape}"
             )
-        npol = int(handle.attrs.get("npol", 4))
+        npol = int(handle.attrs["npol"])
         if npol not in (2, 4):
             raise ValueError(f"{path}: npol must be 2 or 4, got {npol}")
         if npol == 2:

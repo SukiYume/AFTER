@@ -1059,11 +1059,11 @@ def detect_one_file(
         # 一维频率轴，长度等于频率通道数
         freq      = np.asarray(freq_dataset[...])
         time_reso = float(np.asarray(f.attrs["time_reso"]).item())
-        save_dt   = int(f.attrs.get("down_time", 1))
-        plot_dt   = int(f.attrs.get("plot_down_time", save_dt))
-        save_df   = int(f.attrs.get("down_freq", 1))
-        plot_df   = int(f.attrs.get("plot_down_freq", save_df))
-        npol      = int(f.attrs.get("npol", 4))
+        save_dt   = int(f.attrs["down_time"])
+        plot_dt   = int(f.attrs["plot_down_time"])
+        save_df   = int(f.attrs["down_freq"])
+        plot_df   = int(f.attrs["plot_down_freq"])
+        npol      = int(f.attrs["npol"])
 
     stokes_I         = iquv[0]  # Stokes I，轴顺序为（时间采样点，频率通道）
     nsamp, nchan     = stokes_I.shape

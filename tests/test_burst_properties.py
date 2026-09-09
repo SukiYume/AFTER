@@ -16,6 +16,50 @@ def test_gaussian_fit_accepts_descending_axis():
     np.testing.assert_allclose(descending, ascending, rtol=1e-6, atol=1e-6)
 
 
+def test_broad_bright_pulse_is_fitted_inside_its_detection_window():
+    x = np.linspace(-2, 2, 81)
+    y = 100 * np.exp(-0.5 * x**2)
+    median = np.median(y)
+    gate = (y.max() - median) / (1.4826 * np.median(np.abs(y - median)))
+    assert gate < 3
+    width, error, _, _ = burst_properties._fit_gaussian(x, y)
+    assert width == pytest.approx(2.35482, rel=1e-5)
+    assert np.isfinite(error)
+
+
+def test_gaussian_fit_retains_unconstrained_error(monkeypatch):
+    monkeypatch.setattr(
+        burst_properties, "curve_fit",
+        lambda *a, **k: (np.array([1., 0., 1., 0.]), np.full((4, 4), np.inf)),
+    )
+    width, error, _, _ = burst_properties._fit_gaussian(
+        np.linspace(-2, 2, 20), np.arange(20, dtype=float),
+    )
+    assert width == pytest.approx(2.35482)
+    assert np.isinf(error)
+
+
+def test_integrated_gaussian_components_use_only_the_burst_box():
+    t = np.arange(100) * 0.1
+    freq = np.linspace(1000, 1500, 101)
+    region = dict(time_start=30, time_end=70, freq_start=20, freq_end=80)
+    data = np.zeros((100, 101))
+    data[30:70] = (
+        np.exp(-0.5 * ((t[30:70] - 5) / 0.7)**2)[:, None]
+        * np.exp(-0.5 * ((freq - 1250) / 40)**2)[None, :]
+    )
+    data[30:70, :20] = 1e6
+    noise = np.ones(100, dtype=bool)
+    noise[30:70] = False
+    data[noise] = np.tile(np.array([-0.01, 0.01] * 30)[:, None], (1, 101))
+    result = burst_properties.calc_burst_properties(
+        data, freq, 0.0001, 60000, region, noise,
+        np.zeros_like(data, dtype=bool), np.ones(101, dtype=bool), n_boot=10,
+    )
+    assert result["width_gauss"] == pytest.approx(2.35482 * 0.7, rel=1e-5)
+    assert result["bandwidth_gauss"] == pytest.approx(2.35482 * 40, rel=1e-5)
+
+
 def test_bootstrap_is_reproducible_with_seed():
     source_rng = np.random.default_rng(7)
     data       = source_rng.normal(0.0, 1.0, (128, 32))

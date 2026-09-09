@@ -19,7 +19,7 @@ Current cut reuse checks its input/parameter/source signature. Raw FITS identity
 
 Recalibration clears previous labels when it regenerates calibrated H5. Detection reuse requires the H5 content hash, label list, RFI shapes, model/configuration identity, record version, and review plot to match. Running detection with changed inputs/settings or incomplete legacy records initiates reprocessing. Preserve reviewed products in a separate run for a new model/configuration comparison.
 
-For accepted legacy H5, start at analysis after validating labels, original NPOL, saved resolution, and data contracts. Follow the data-contract procedure to supply a verified lowercase `npol` in an isolated input copy when legacy metadata requires repair. Record the provenance limitations. Entering detection with legacy resume records initiates a fresh labeling pass.
+Start analysis with current-format H5 files after validating labels, original NPOL, saved resolution, and data contracts. Keep any explicitly requested metadata migration separate from ordinary processing.
 
 For a subset of cut files, use signature-based per-file regeneration or a separate output directory. The standard and long-period batch cutters' `--overwrite` option clears every matching source/date/beam H5 before rebuilding selected rows; that scope can include cuts outside the requested TOAs. Verify the complete clearing scope before invoking it.
 

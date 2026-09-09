@@ -10,8 +10,6 @@
 from __future__ import annotations
 
 import argparse
-import os
-import shutil
 import sys
 from collections import defaultdict
 from multiprocessing import Pool
@@ -26,7 +24,13 @@ from after.cut_burst_data import (  # noqa: E402  # 先把仓库根目录加入 
     calc_dispersion_shift,
     cut_one_burst,
     read_obs_info,
+    observation_record,
     save_obs_json,
+)
+from batch_processing.batch_cut_burst_data import (  # noqa: E402
+    clear_existing_outputs as clear_source_outputs,
+    copy_calibration_fits,
+    find_file_list,
 )
 
 DEFAULT_PLAN        = SCRIPT_DIR / "Selected_LongPeriod_Burst.txt"
@@ -69,34 +73,12 @@ def read_plan(path: Path) -> list[dict]:
     return rows
 
 
-def find_file_list(data_path: Path, beam: int) -> list[str]:
-    pattern = f"M{beam:02d}"
-    return sorted(
-        name
-        for name in os.listdir(data_path)
-        if pattern in name
-        and name.endswith(".fits")
-        and all(x not in name for x in ["_F_", "_N_", "_W_"])
-    )
-
-
 def clear_existing_outputs(output_root: Path, rows: list[dict]) -> None:
-    cleared = set()
+    by_source = defaultdict(list)
     for row in rows:
-        key = (row["name"], row["date"], row["beam"])
-        if key in cleared:
-            continue
-        cleared.add(key)
-        save_path = output_root / row["name"] / row["date"]
-        if not save_path.exists():
-            continue
-        for path in save_path.glob(
-            f"{row['name']}-{row['date']}-M{row['beam']:02d}-*.h5"
-        ):
-            path.unlink()
-        obs_json = save_path / "obs_info.json"
-        if obs_json.exists():
-            obs_json.unlink()
+        by_source[row["name"]].append(row)
+    for source, source_rows in by_source.items():
+        clear_source_outputs(output_root / source, source, source_rows)
 
 
 def run_group(group_key, rows, output_root: Path, workers: int, dry_run: bool):
@@ -124,9 +106,7 @@ def run_group(group_key, rows, output_root: Path, workers: int, dry_run: bool):
         raise FileNotFoundError(f"No M{beam:02d} FITS under {data_path}")
 
     save_path.mkdir(parents=True, exist_ok=True)
-    cal_dst = save_path / file_list[0]
-    if not cal_dst.exists():
-        shutil.copy2(data_path / file_list[0], cal_dst)
+    copy_calibration_fits(data_path / file_list[0], save_path)
 
     info              = read_obs_info(str(data_path), file_list)
     shifts, max_shift = calc_dispersion_shift(dm, info["freq"], info["time_reso"])
@@ -155,7 +135,6 @@ def run_group(group_key, rows, output_root: Path, workers: int, dry_run: bool):
         for cut_arg in cut_args:
             cut_one_burst(*cut_arg)
 
-    save_obs_json(str(save_path))
     return {
         "source": source,
         "date": date,
@@ -165,6 +144,7 @@ def run_group(group_key, rows, output_root: Path, workers: int, dry_run: bool):
         "data_path": str(data_path),
         "save_path": str(save_path),
         "status": "cut",
+        "observation": observation_record(info, beam),
     }
 
 
@@ -218,6 +198,13 @@ def main():
         results.append(
             run_group(key, group_rows, output_root, args.workers, args.dry_run)
         )
+
+    if not args.dry_run:
+        observations = defaultdict(list)
+        for result in results:
+            observations[(result["source"], result["date"])].append(result["observation"])
+        for (source, date), records in sorted(observations.items()):
+            save_obs_json(output_root / source / date, records, source, date)
 
     print("Cut summary:")
     for result in results:
