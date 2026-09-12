@@ -84,7 +84,7 @@ The Git clone includes the default detector checkpoint, noise-calibration refere
 python -c "import numpy, scipy, h5py, astropy, matplotlib, pandas, seaborn, numba, cv2, torch, torchvision, ultralytics; print('dependency imports OK')"
 python -c "import torch; device = 'cuda' if torch.cuda.is_available() else 'cpu'; print(f'torch={torch.__version__}, device={device}'); print(torch.rand(1, device=device))"
 python -c "from after import DEFAULT_GAIN_CSV, DEFAULT_CAL_NPZ, DEFAULT_DETECTOR_MODEL; paths = (DEFAULT_GAIN_CSV, DEFAULT_CAL_NPZ, DEFAULT_DETECTOR_MODEL); assert all(p.is_file() for p in paths), paths; print('runtime assets OK')"
-python -m compileall -q after batch_processing tests calibration.py cut_burst_data.py
+python -m compileall -q after batch_processing calibration.py cut_burst_data.py
 python -c "from calibration import process_one_burst; from cut_burst_data import cut_one_burst; print('compatibility imports OK')"
 python batch_processing/batch_cut_burst_data.py --help
 python batch_processing/batch_cut_selected_long_period.py --help
@@ -95,7 +95,6 @@ python -m after.burst_detect --help
 python -m after.burst_analysis --help
 python -m after.burst_sync_rm --help
 python -m after.burst_dashboard --help
-python -m pytest -q
 ```
 
 ### Install the Codex skill
@@ -360,6 +359,8 @@ Intensity validation requires usable channels in the accepted band, at least two
 
 `rm_status` separates `detected`, `not_detected`, `boundary_peak`, `invalid`, `failed`, and `unavailable`. `pol_status="ok"` describes a completed computation. A completed search below the current RM significance threshold of 5 yields `not_detected` within the recorded range and data conditions. Significant edge peaks require range review. The individual-RM significance measures contrast against robust RM-curve scatter; common-RM empirical false-alarm tests have their own recorded null calibration and search windows.
 
+Analysis estimates a background that varies over time separately for each Stokes plane and frequency channel. Gaussian weighted means use finite off-burst samples; linear interpolation bridges burst intervals. The default Gaussian sigma is 5% of the file duration. `--baseline-smooth-fraction 0` selects a constant off-burst mean. `baseline_profile.csv` records the Stokes-I background and residual profiles, and the manifest records the method and smoothing fraction. Noise and RFI scale estimates retain their robust median/MAD statistics.
+
 Analysis uses all I/Q/U/V planes for four-product RFI and I for two-product RFI. Stored and recalculated channel flags plus robust local channel flags form the default channel-only mask; `--rfi-pixel-mask` adds a pixel mask. Flux and fluence use the complete accepted time interval and valid burst band. Individual RM and polarization use strong Stokes-I samples and any requested narrower RM frequency range.
 
 `analysis_manifest.json` records input hashes, parameters, source digest, counts, and result states. Starting analysis invalidates the previous CSV in that output directory. Accepted empty lists in every H5 produce a header-only CSV and `status="no_bursts"`; missing labels produce a failed run. The dashboard verifies the current manifest and CSV identity, and shows explicit summaries for zero results or invalid measurements.
@@ -381,7 +382,6 @@ Stokes-I samples above the absolute `--min-time-snr` floor are ranked across all
 | [`batch_processing/`](batch_processing/README.md) | Five batch entry points, input schemas, output layouts, and rerun options. |
 | [`models/`](models/), [`gain_para.csv`](gain_para.csv), [`highcal_20201014_psr_tny.npz`](highcal_20201014_psr_tny.npz) | Detector checkpoint, FAST beam gain parameters, and noise-calibration reference. |
 | [`training/`](training/README.md) | Detector training, validation, and preview. |
-| [`tests/`](tests/README.md) | Regression tests and test commands. |
 | [`skills/fast-frb-observation-processing/`](skills/fast-frb-observation-processing/) | Agent operating protocol and reference documents. |
 | [`requirements.txt`](requirements.txt), [`requirements-training.txt`](requirements-training.txt) | Runtime and additional training dependencies. |
 

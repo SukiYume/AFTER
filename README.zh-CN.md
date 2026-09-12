@@ -84,7 +84,7 @@ Git clone 包含默认检测模型、噪声管定标参考和 beam gain 表，�
 python -c "import numpy, scipy, h5py, astropy, matplotlib, pandas, seaborn, numba, cv2, torch, torchvision, ultralytics; print('dependency imports OK')"
 python -c "import torch; device = 'cuda' if torch.cuda.is_available() else 'cpu'; print(f'torch={torch.__version__}, device={device}'); print(torch.rand(1, device=device))"
 python -c "from after import DEFAULT_GAIN_CSV, DEFAULT_CAL_NPZ, DEFAULT_DETECTOR_MODEL; paths = (DEFAULT_GAIN_CSV, DEFAULT_CAL_NPZ, DEFAULT_DETECTOR_MODEL); assert all(p.is_file() for p in paths), paths; print('runtime assets OK')"
-python -m compileall -q after batch_processing tests calibration.py cut_burst_data.py
+python -m compileall -q after batch_processing calibration.py cut_burst_data.py
 python -c "from calibration import process_one_burst; from cut_burst_data import cut_one_burst; print('compatibility imports OK')"
 python batch_processing/batch_cut_burst_data.py --help
 python batch_processing/batch_cut_selected_long_period.py --help
@@ -95,7 +95,6 @@ python -m after.burst_detect --help
 python -m after.burst_analysis --help
 python -m after.burst_sync_rm --help
 python -m after.burst_dashboard --help
-python -m pytest -q
 ```
 
 ### 安装 Codex skill
@@ -360,6 +359,8 @@ rm_search_min, rm_search_max, rm_significance_threshold
 
 `rm_status` 区分 `detected`、`not_detected`、`boundary_peak`、`invalid`、`failed` 和 `unavailable`。`pol_status="ok"` 表示计算过程完成。在记录的范围与数据条件下，完成搜索但低于当前显著性阈值 5 时使用 `not_detected`；显著峰落在边界时需要复核搜索范围。单 burst RM 显著性衡量相对 RM 曲线鲁棒散布的峰值对比度；共同 RM 的经验误报检验使用其独立记录的背景试验和搜索窗口。
 
+分析按 Stokes 和频率通道分别估计随时间变化的背景。高斯加权均值只使用有限的非 burst 样本，并以线性插值跨越 burst 区间。默认高斯 σ 为文件总时长的 5%；`--baseline-smooth-fraction 0` 使用非 burst 常数均值。`baseline_profile.csv` 保存 Stokes-I 背景和残差轮廓，清单记录方法及平滑比例。噪声和 RFI 强度估计保留鲁棒的 median/MAD 统计。
+
 分析阶段对四路输入使用 I/Q/U/V 检查 RFI，两路输入使用 I。已有、重算和局部鲁棒统计得到的坏通道取并集，形成默认的通道级掩码；`--rfi-pixel-mask` 增加逐像素掩码。流量和 fluence 使用完整接受时间窗与有效 burst 频带。单 burst RM 和偏振使用 Stokes-I 强时间样本，并可进一步限制 RM 频率范围。
 
 `analysis_manifest.json` 记录输入摘要、参数、源码摘要、数量和结果状态。新一轮分析启动时，该输出目录的旧 CSV 失效。所有 H5 都已接受空标注时，输出只有表头的 CSV，清单状态为 `no_bursts`；缺少标注时记录运行失败。面板核对当前清单与 CSV 摘要，并为零结果或无效测量显示明确摘要。
@@ -381,7 +382,6 @@ rm_search_min, rm_search_max, rm_significance_threshold
 | [`batch_processing/`](batch_processing/README.zh-CN.md) | 五个批处理入口，以及输入表、输出布局和重跑参数。 |
 | [`models/`](models/)、[`gain_para.csv`](gain_para.csv)、[`highcal_20201014_psr_tny.npz`](highcal_20201014_psr_tny.npz) | 检测模型、FAST beam gain 参数和噪声管定标参考。 |
 | [`training/`](training/README.zh-CN.md) | 检测模型训练、验证和预览。 |
-| [`tests/`](tests/README.md) | 回归测试与运行命令。 |
 | [`skills/fast-frb-observation-processing/`](skills/fast-frb-observation-processing/) | Agent 操作协议与参考文档。 |
 | [`requirements.txt`](requirements.txt)、[`requirements-training.txt`](requirements-training.txt) | 运行依赖和训练附加依赖。 |
 

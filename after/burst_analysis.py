@@ -7,7 +7,7 @@
 写进去的区域列表(JSON 字符串)。流程:
 
   1. 加载 IQUV + freq + bursts。
-  2. 用非 burst 时段作为 noise_mask, 先按通道减噪声区中值基线。
+  2. 用非 burst 时段估计逐通道的时间平滑背景，并插值跨越 burst 区间后相减。
   3. 在减完基线的有效 Stokes 上调用 after.rfi.cal_rfi, 再叠加局部鲁棒通道
      统计和 H5 已保存的 calibration/detection 通道 mask。默认只应用通道级 RFI,
      设置 rfi_channel_only=False 时同时应用逐像素 mask。
@@ -36,6 +36,7 @@ import h5py
 import matplotlib
 import numpy as np
 import pandas as pd
+from scipy.ndimage import gaussian_filter1d
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -168,6 +169,43 @@ def _apply_extra_downsample(
             r["freq_end"]   = min(-(-r["freq_end"] // extra_df), new_nchan)
 
     return iquv, freq, gain, gain_err, burst_regions, time_reso
+
+
+def estimate_background(iquv, noise_mask, smooth_fraction=0.05):
+    """从脉冲外样本估计时间背景；高斯 sigma 为总样本数的指定比例。
+
+    高斯加权均值仅使用有限的脉冲外样本，随后在这些背景样本的位置之间
+    线性插值。首尾缺少背景的区间延用最近的背景估计。零比例使用常数均值。
+    """
+    data = np.asarray(iquv, dtype=np.float64)
+    noise = np.asarray(noise_mask, dtype=bool)
+    fraction = float(smooth_fraction)
+    if data.ndim != 3 or noise.shape != (data.shape[1],):
+        raise ValueError("背景估计需要 (Stokes,time,channel) 数据及对应时间掩码")
+    if not np.isfinite(fraction) or fraction < 0:
+        raise ValueError("baseline_smooth_fraction 必须是非负有限数")
+    if np.count_nonzero(noise) < 2:
+        raise ValueError("平滑背景需要至少两个脉冲外采样点")
+    center = np.nanmean(data[:, noise, :], axis=1, keepdims=True)
+    if fraction == 0:
+        return np.broadcast_to(center, data.shape).copy()
+    valid = noise[None, :, None] & np.isfinite(data)
+    sigma = max(1.0, fraction * data.shape[1])
+    weights = gaussian_filter1d(valid.astype(float), sigma, axis=1, mode="nearest")
+    values = gaussian_filter1d(np.where(valid, data - center, 0.0), sigma, axis=1, mode="nearest")
+    smooth = np.divide(values, weights, out=np.zeros_like(values), where=weights > 0)
+    background = np.full_like(data, np.nan)
+    time_index = np.arange(data.shape[1])
+    for stokes in range(data.shape[0]):
+        for channel in range(data.shape[2]):
+            selected = valid[stokes, :, channel]
+            if np.any(selected):
+                background[stokes, :, channel] = center[stokes, 0, channel] + np.interp(
+                    time_index, time_index[selected], smooth[stokes, selected, channel]
+                )
+    # 对齐背景零点，保持脉冲外残差的均值为零。
+    background += np.nanmean((data - background)[:, noise, :], axis=1, keepdims=True)
+    return background
 
 
 def plot_dynamic_spectrum(stokes_I, freq, time_reso, burst_regions, save_path):
@@ -349,6 +387,7 @@ def analyze_one_file(
     rng=None,
     target_down_time=None,
     target_down_freq=None,
+    baseline_smooth_fraction=0.05,
 ):
     """分析一个 _cal.h5 文件中的所有爆发, 返回结果行列表。
 
@@ -531,9 +570,9 @@ def analyze_one_file(
             for i in range(len(burst_regions))
         ]
 
-    # ---- 3. 减基线: 按通道减噪声区的中值 ----
+    # ---- 3. 减基线: 用脉冲外样本估计沿时间平滑的逐通道背景 ----
     # 先减基线再找 RFI, 避免通道间固定基线结构影响通道级 RFI 判定。
-    baseline = np.nanmedian(iquv[:, noise_mask, :], axis=1, keepdims=True)
+    baseline = estimate_background(iquv, noise_mask, baseline_smooth_fraction)
     iquv     = iquv - baseline
 
     # ---- 4. 精细 RFI 标记: 在减完基线、target-down 后的数据上重新计算 mask ----
@@ -595,6 +634,17 @@ def analyze_one_file(
     for s in iquv:
         s[rfi_mask] = np.nan
     I, Q, U, V = iquv[0], iquv[1], iquv[2], iquv[3]
+
+    valid_channels = ~rfi_channel
+    background_profile = np.nanmean(baseline[0][:, valid_channels], axis=1)
+    residual_profile = np.nanmean(I[:, valid_channels], axis=1)
+    pd.DataFrame({
+        "time_s": np.arange(nsamp) * time_reso,
+        "background_sample": noise_mask,
+        "raw_stokes_i": background_profile + residual_profile,
+        "smooth_background_i": background_profile,
+        "residual_stokes_i": residual_profile,
+    }).to_csv(os.path.join(burst_dir, "baseline_profile.csv"), index=False)
 
     # ---- 5. 总览动态谱 ----
     plot_dynamic_spectrum(
@@ -855,6 +905,7 @@ def analyze_all(
     seed=42,
     target_down_time=None,
     target_down_freq=None,
+    baseline_smooth_fraction=0.05,
 ):
     """递归分析已标注 H5，保存当前 CSV 及具有明确完成状态的运行清单。"""
     parameters = {
@@ -866,6 +917,7 @@ def analyze_all(
         "rm_freq_min": rm_freq_min, "rm_freq_max": rm_freq_max,
         "strongest_burst_only": strongest_burst_only, "n_boot": n_boot,
         "target_down_time": target_down_time, "target_down_freq": target_down_freq,
+        "baseline_smooth_fraction": baseline_smooth_fraction,
     }
     os.makedirs(output_dir, exist_ok=True)
     csv_path = Path(output_dir) / "burst_results.csv"
@@ -875,6 +927,7 @@ def analyze_all(
         "status": "running", "started_at": datetime.now(timezone.utc).isoformat(),
         "cal_dir": str(Path(cal_dir).resolve()), "output_dir": str(Path(output_dir).resolve()),
         "parameters": {**parameters, "seed": int(seed)}, "files": [],
+        "baseline_method": "off_burst_gaussian_time" if baseline_smooth_fraction > 0 else "off_burst_channel_mean",
         "dependencies": dependency_versions("numpy", "scipy", "h5py", "astropy", "numba", "pandas"),
         "code_sha256": code_signature(*(
             source_dir / name for name in (
@@ -1053,6 +1106,10 @@ if __name__ == "__main__":
     parser.add_argument("--n-boot", default=N_BOOT, type=int, help="Bootstrap 次数")
     parser.add_argument("--seed", default=42, type=int, help="Bootstrap 随机种子")
     parser.add_argument(
+        "--baseline-smooth-fraction", default=0.05, type=float,
+        help="时间背景高斯 sigma 占总时长的比例 (默认 0.05；0 使用常数均值)",
+    )
+    parser.add_argument(
         "--target-down-time",
         default = None,
         type    = int,
@@ -1089,6 +1146,7 @@ if __name__ == "__main__":
         seed                 = args.seed,
         target_down_time     = args.target_down_time,
         target_down_freq     = args.target_down_freq,
+        baseline_smooth_fraction = args.baseline_smooth_fraction,
     )
 
     if not df.empty:

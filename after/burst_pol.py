@@ -42,11 +42,12 @@ C_M_S = 299_792_458.0
 
 
 def profile_noise_statistics(profile, noise_mask):
-    """从脉冲外有限采样估计基线和 MAD 噪声，供时间选样共用。"""
+    """从脉冲外有限采样估计均值基线和 MAD 噪声，供时间选样共用。"""
     finite_noise = profile[noise_mask & np.isfinite(profile)]
     if finite_noise.size:
-        center = float(np.nanmedian(finite_noise))
-        sigma = float(1.4826 * np.nanmedian(np.abs(finite_noise - center)))
+        center = float(np.mean(finite_noise))
+        median = float(np.median(finite_noise))
+        sigma = float(1.4826 * np.median(np.abs(finite_noise - median)))
         if not np.isfinite(sigma) or sigma <= 0:
             sigma = float(np.nanstd(finite_noise))
     else:
