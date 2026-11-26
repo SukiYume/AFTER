@@ -161,10 +161,10 @@ def calc_burst_properties(stokes_I, freq, time_reso, file_mjd, burst_region, noi
     width_err = width * np.sqrt(((fluence_err + fluence_err_sys) / fluence) ** 2 + ((flux_err + flux_err_sys) / flux_peak) ** 2) if flux_peak > 0 and fluence > 0 else 0.0
 
     # 7. 高斯拟合：框内每个通道减去自己的背景均值，沿频率积分得到时间轮廓，沿时间积分得到频谱
-    background         = finite_mean(data[noise_mask], axis=0)
-    gaussian_selected  = selected & np.isfinite(background) & np.isfinite(freq) & np.all(np.isfinite(data[ts:te]), axis=0)
-    component          = data[ts:te, gaussian_selected] - background[gaussian_selected]
-    width_gauss        = width_gauss_err = bandwidth_gauss = bandwidth_gauss_err = np.nan
+    background        = finite_mean(data[noise_mask], axis=0)
+    gaussian_selected = selected & np.isfinite(background) & np.isfinite(freq) & np.all(np.isfinite(data[ts:te]), axis=0)
+    component         = data[ts:te, gaussian_selected] - background[gaussian_selected]
+    width_gauss       = width_gauss_err = bandwidth_gauss = bandwidth_gauss_err = np.nan
     if np.any(gaussian_selected):
         channel_width                        = np.abs(np.gradient(freq)) if freq.size > 1 else np.ones_like(freq)
         width_gauss, width_gauss_err         = fit_gaussian(np.arange(te - ts, dtype=float) * time_reso * 1e3, np.sum(component * channel_width[gaussian_selected], axis=1))

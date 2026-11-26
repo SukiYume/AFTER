@@ -12,7 +12,7 @@ import torch
 from tqdm import tqdm
 from torchvision.ops import box_iou, nms
 
-METRIC_KEYS        = ("precision", "recall", "f1", "f1_conf", "ap50", "map50_95")         # 训练日志里的指标字段；EMA 权重用原名，原始权重加 _raw 后缀
+METRIC_KEYS        = ("precision", "recall", "f1", "f1_conf", "ap50", "map50_95")       # 训练日志里的指标字段；EMA 权重用原名，原始权重加 _raw 后缀
 MAP_IOU_THRESHOLDS = tuple(float(x) for x in np.round(np.arange(0.50, 0.96, 0.05), 2))  # mAP50-95 用的 IoU 阈值：0.50, 0.55, ..., 0.95
 
 _DECODE_PATH_LOGGED = False  # 解码方式是否已经打印过；只在第一次解码时打印

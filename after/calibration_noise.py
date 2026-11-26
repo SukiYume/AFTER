@@ -179,9 +179,9 @@ def fold_diagnostic(fold):
 #   return           : 字典，各项含义见函数末尾；数组的长度都是 nchan，不参与诊断的通道是 NaN
 def band_diagnostic(fold, science_band_mhz):
 
-    frequency                                  = fold["frequency_mhz"]
-    noise_cal                                  = fold["noise_cal"]
-    aa, bb                                     = noise_cal[:2]
+    frequency = fold["frequency_mhz"]
+    noise_cal = fold["noise_cal"]
+    aa, bb    = noise_cal[:2]
     delta_i_channel, delta_q, delta_u, delta_v = np.moveaxis(native_to_stokes(noise_cal.T), -1, 0)
 
     # 科学频段：给定范围内不足 4 个通道时（非标准接收机），改用有限频率的中间 80%

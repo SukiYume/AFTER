@@ -265,7 +265,7 @@ class H5YOLODataset(torch.utils.data.Dataset):
 # 把多帧拼成一个批次；batch_idx 记录每个框属于批内第几帧
 def yolo_collate_fn(batch):
 
-    imgs                           = torch.stack([b["img"] for b in batch])
+    imgs = torch.stack([b["img"] for b in batch])
     cls_list, bbox_list, bidx_list = [], [], []
     for i, b in enumerate(batch):
         n = b["cls"].shape[0]

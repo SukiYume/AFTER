@@ -459,7 +459,7 @@ def load_file_components(path, *, freq_min, freq_max, min_time_snr, min_channels
             continue
 
         time_mask, time_info, time_snr_profile = i_only_time_candidates(iquv[0], good, noise_mask, region, min_snr=min_time_snr)
-        times                                  = np.flatnonzero(time_mask)
+        times = np.flatnonzero(time_mask)
         if times.size == 0:
             warnings.append(f"{path.name} burst {burst_idx}: empty I-only time gate; skipped")
             continue
@@ -1379,7 +1379,7 @@ if __name__ == "__main__":
     if args.n_null > 0:
         print(f"Computing off-pulse null on {null_grid.size} RM points for {args.n_null} trials...", flush=True)
         null_table, null_archive, pool_archive = run_empirical_null(bursts, observed_null_grid, null_grid, windows, weights, n_null=args.n_null, pool_size=args.null_pool_size, seed=args.seed, chunk_size=args.transform_chunk_size)
-        summary_table                          = fine_table.merge(null_table, on=["method", "method_role", "window"], how="left")
+        summary_table = fine_table.merge(null_table, on=["method", "method_role", "window"], how="left")
     else:
         summary_table = fine_table
 

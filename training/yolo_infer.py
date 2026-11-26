@@ -22,10 +22,10 @@ from yolo_data import get_train_val, normalize_image
 from yolo_eval import decode_raw
 from yolo_train import build_yolo_model, setup_criterion
 
-DEVICE             = torch.device("cuda" if torch.cuda.is_available() else "cpu")  # 推理设备：有 GPU 用 GPU，否则用 CPU
-TRAINING_DIR       = Path(__file__).resolve().parent                                 # 本脚本所在的 training 目录
-DEFAULT_DATA_DIR   = TRAINING_DIR / "data"                                           # 默认的数据目录
-DEFAULT_MODEL_PATH = TRAINING_DIR.parent / "models" / "best_model_yolo11n_ema.pth"   # 仓库自带的权重
+DEVICE             = torch.device("cuda" if torch.cuda.is_available() else "cpu")   # 推理设备：有 GPU 用 GPU，否则用 CPU
+TRAINING_DIR       = Path(__file__).resolve().parent                                # 本脚本所在的 training 目录
+DEFAULT_DATA_DIR   = TRAINING_DIR / "data"                                          # 默认的数据目录
+DEFAULT_MODEL_PATH = TRAINING_DIR.parent / "models" / "best_model_yolo11n_ema.pth"  # 仓库自带的权重
 
 
 # 建模型并读入权重，返回放在 DEVICE 上、处于推理状态的模型

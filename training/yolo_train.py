@@ -179,7 +179,7 @@ if __name__ == "__main__":
 
     # 3. 数据：按观测日期划分，训练集按目标数重复采样；验证集不做拼图和增强
     empty_repeat, single_repeat, multi_repeat = args.repeat_policy
-    train_df, val_df                          = get_train_val(args.data_path, val_fraction=args.val_fraction, seed=args.seed, empty_repeat=empty_repeat, single_burst_repeat=single_repeat, multi_burst_repeat=multi_repeat)
+    train_df, val_df = get_train_val(args.data_path, val_fraction=args.val_fraction, seed=args.seed, empty_repeat=empty_repeat, single_burst_repeat=single_repeat, multi_burst_repeat=multi_repeat)
     print(f"[Data] train={len(train_df)} rows  |  val={len(val_df)} rows")
     print(f"[Data] train repeat policy: empty={empty_repeat}, single={single_repeat}, multi={multi_repeat}")
     train_data    = H5YOLODataset(train_df, val=False, mosaic_prob=args.mosaic_prob)
