@@ -1,15 +1,125 @@
 # Data and result contracts
 
-Use these checks when calibrating data or validating and interpreting analysis. The selected repository README supplies public schemas; inspect the active code when working with a legacy schema or parameter set.
+Use this reference to write input tables, to validate the products of each stage, and to interpret analysis results. Inspect the active code when a field or option is missing here.
+
+## Input tables
+
+### Event table
+
+The batch cutter reads a whitespace-separated event table with one row per confirmed TOA. Lines starting with `#` are comments, except a commented header line, which still declares columns. The file name is free when `--save-frb-name` or `--by-source` is given; otherwise the cutter takes the source name from a file named `<FRB>_Burst.txt`.
+
+| Column | Meaning |
+|---|---|
+| `base` | First component of the raw-data root, without the leading `/`. |
+| `project` | Project directory. |
+| `name` | Raw-observation source directory. |
+| `date` | Observation date directory, `YYYYMMDD` or `YYYYMMDD_N`. |
+| `beam` | FAST beam number from 1 to 19; `1` selects `M01`. |
+| `dm` | DM in pc cm^-3 used for the cut window and stored in the H5. |
+| `time` | Confirmed TOA in seconds from the start of the selected raw scan. |
+
+The raw directory is `/<base>/<project>/<name>/<date>/`. Rows are grouped by raw directory, beam, DM, window length, scan selection, and output date, and each group is cut from one raw scan.
+
+A header line starting with `base project name date beam dm time`, plain or commented (`# base project ...`), declares the columns after the first seven. Without a header, everything after the seventh column is ignored, so a per-row window length requires the header. Write `-` in an optional column to keep its default.
+
+| Optional column | Meaning |
+|---|---|
+| `segment_length` | Cut length of this row in raw samples; takes priority over `--segment-length`. |
+| `output_date` | Output date directory, `YYYYMMDD` or `YYYYMMDD_N`; defaults to `date`. |
+| `raw_prefix` | File-name part before `_<index>.fits`. It selects one scan when a directory holds several and requires a continuous index sequence. |
+| `raw_first_index`, `raw_last_index` | Bounds on the FITS index within the scan. |
+| `start_sample` | Exact start sample of the cut window. Use it to keep an established window when the TOA was rounded to two decimals; the TOA must lie inside the window. |
+| `raw_start_mjd` | Expected start MJD of the scan. The run stops when the selected files start more than 1 ms away from it. |
+| `output_start_mjd` | Shared time origin for scans merged into one output date. File names and `start_sample` count from this origin; `file_mjd` keeps the physical sample time. |
+| `raw_access` | Account that can read the raw data; it appears only in the error for a missing raw directory. |
+
+Other named columns stay in the table as provenance and are ignored. The reader rejects a row with fewer than seven columns or fewer columns than the header, a beam outside 1–19, a negative or non-finite `dm` or `time`, a non-positive `segment_length`, or a malformed date. Correct the table when a row is rejected.
+
+A raw FITS is named `<prefix>_<index>.fits` with the beam written as `Mxx` in the prefix, for example `<source>_tracking-M01_0001.fits`; `raw_prefix` is that prefix. Files may be plain or compressed (`.xz`, `.gz`, `.bz2`), and the plain copy is used when both exist. Files whose names contain `_cal`, `_F_`, `_N_`, or `_W_` are left out of the science sequence.
+
+### Source table
+
+Batch calibration reads the table named by `--dm-file`, one row per source and epoch, with 4, 6, or 7 columns. Blank lines and lines starting with `#` are ignored, so write a column-name line as such a comment:
+
+```text
+FRB_name DM RA DEC [date_start date_end [target_time_reso_ms]]
+```
+
+- `FRB_name` equals the source directory under `--root-dir`. A source without a directory is skipped with a message.
+- `DM` matters only when a date matches several rows of one source: the row whose DM equals the `dm` stored in the cut H5 is used. A single matching row is used whatever its DM, and the calibration itself reads the DM from each cut H5.
+- `RA` and `DEC` use colon notation (`05:08:03.51 +26:03:38.5`) or an Astropy unit string (`05h08m03.51s +26d03m38.5s`).
+- `date_start` and `date_end` are inclusive `YYYYMMDD` bounds, and `-` leaves a bound open. A split output date such as `YYYYMMDD_2` is matched by its first eight digits.
+- `target_time_reso_ms` is the saved time resolution for that epoch. An explicit `--down-time`, `--target-time-reso-ms`, or `--time-crop-samples` takes priority over it.
+
+Rows of one source with the same DM must not overlap in date, and every cut must match exactly one row. The run stops otherwise; correct the table.
+
+## Product files
+
+`scripts/check_products.py` checks the files of each stage against the contracts below.
+
+### Cut H5
+
+A cut is named `<FRB>-<date>-Mxx-<file index>-<start sample>.h5`. The file index is the four-digit position, within the selected scan, of the raw FITS that contains the window center. The start sample has nine digits, and a negative start is written as `n` followed by its absolute value.
+
+`data` is `(nsamp, npol, nchan)` and `freq` is `(nchan,)` in MHz. The attributes are `start_sample`, `file_mjd`, `toa_sec`, `time_reso`, `npol`, `nchan`, `segment_length`, `obs_start_mjd`, `beam`, and `dm`.
+
+### Observation summary
+
+Each cut date directory has one `obs_info.json` with `source_name`, `observation_date`, `obs_start_mjd`, `obs_duration_sec`, `observations`, and `bursts`.
+
+- Each `observations` entry describes one raw scan: `beam`, `obs_start_mjd`, `obs_duration_sec`, `obs_duration_method`, `raw_data_host`, `raw_data_path`, `raw_first_file`, `raw_last_file`, `raw_file_count`, `raw_time_reso`, `raw_first_file_nsamp`, and `raw_last_file_nsamp`.
+- The top-level `obs_duration_sec` is the union of the scan intervals, so simultaneous beams count once.
+- Each `bursts` entry holds `file` and `toa_sec`, measured from the top-level `obs_start_mjd`.
+
+The summary is rebuilt from the scan records and the H5 files present in the directory; check that its burst count equals the number of cut files.
+
+### Calibrated H5
+
+Calibrating `<cut stem>.h5` writes `<cut stem>_cal.h5` and the quicklook `<cut stem>.jpg`. Four-product data also get `<calibration FITS stem>_noise_cal_diagnostic.png`.
+
+| Dataset | Content |
+|---|---|
+| `data` | `(4, nsamp, nchan)`, Stokes I/Q/U/V in Jy. |
+| `freq` | `(nchan,)`, MHz. |
+| `rfi_mask` | `(nsamp, nchan)` bool, pixel mask from calibration. |
+| `rfi_channel` | `(nchan,)` bool, channel mask from calibration. |
+| `gain`, `gain_err` | `(nchan,)`, K/Jy. |
+
+The attributes are `file_mjd`, `obs_start_mjd`, `start_sample`, `toa_sec`, `time_reso_raw`, `time_reso`, `down_time`, `down_freq`, `plot_down_time`, `plot_down_freq`, `nchan_raw`, `nsamp_raw`, `nchan`, `nsamp`, `dm`, `beam`, `npol`, `ra`, `dec`, `rfi_fraction`, `rfi_fft`, `cal_fits`, `cal_npz`, and `noise_period_s`. A cropped product also records `source_file_mjd`, `source_start_sample`, and `time_crop_start_raw`, with `time_crop_samples` for a raw-sample crop or `target_time_reso`, `time_crop_stage`, `nsamp_before_output_crop`, `output_time_samples`, and `time_crop_start_downsampled` for a crop after downsampling.
+
+### Detection products
+
+Detection adds to each calibrated H5:
+
+- `attrs["bursts"]`, a JSON list. Each region has `time_start`, `time_end`, `freq_start`, `freq_end`, and `confidence`. An empty list records a reviewed file without bursts.
+- Datasets `burst_rfi_mask` and `burst_rfi_channel`, recomputed from the samples outside the accepted regions.
+- Attributes `burst_rfi_fraction`, `burst_rfi_channel_count`, `burst_rfi_noise_sample_count`, `burst_rfi_method`, and `burst_rfi_source`.
+
+The detection output directory holds `detections.json`, keyed by each H5 path relative to `--cal-dir` with `bursts` and `has_burst`, and `plots/<h5 stem>_det.png`.
+
+### Analysis products
+
+The analysis output directory holds `burst_results.csv`, `analysis_manifest.json`, and one subdirectory per H5. The subdirectory contains `dynamic_spectrum.png`, `rfi_channels.csv`, and `baseline_profile.csv`. Each region adds the plots of the measurements that ran: `burst<i>_dm.png`, `burst<i>_rm_window.png`, `burst<i>_rm.png`, and `burst<i>_pol.png`. A file with a polarization measurement also gets `combined_polarization.pdf` and its PNG.
+
+`burst_results.csv` has one row per accepted region:
+
+| Group | Columns |
+|---|---|
+| Identity | `file_name`, `burst_idx` |
+| Intensity | `toa_mjd`, `flux_peak`, `flux_err`, `flux_err_sys`, `fluence`, `fluence_err`, `fluence_err_sys`, `width`, `width_err`, `width_gauss`, `width_gauss_err`, `snr`, `freq_low`, `freq_high`, `bandwidth`, `bandwidth_gauss`, `bandwidth_gauss_err` |
+| Intensity state | `properties_status`, `properties_error_reason`, `valid_channel_count`, `noise_sample_count` |
+| DM | `dm`, `dm_err`, `dm_status`, `dm_error_reason` |
+| RM and polarization | `rm`, `rm_err`, `rm_significance`, `linear_frac`, `linear_frac_err`, `circular_frac`, `circular_frac_err`, `center_freq`, `pol_status`, `pol_error_reason`, `rm_status`, `rm_error_reason` |
+| RM search record | `rm_search_min`, `rm_search_max`, `rm_significance_threshold`, `rm_grid_size`, `rm_grid_step`, `rm_rmsf_fwhm`, `rm_grid_samples_per_fwhm`, `rm_time_indices`, `rm_time_sample_count`, `rm_time_start_ms`, `rm_time_end_ms`, `rm_time_peak_snr`, `rm_peak_fraction`, `rm_min_time_snr`, `rm_freq_channel_count`, `rm_freq_low_mhz`, `rm_freq_high_mhz` |
+| Run record | `rfi_channel_count`, `rfi_pixel_mask_applied`, `bootstrap_seed`, `n_boot` |
 
 ## Coordinates, units, and input validity
 
-- Cut H5 stores `(time, original_product, frequency)`. Calibrated H5 stores `(4, time, frequency)` in the order I/Q/U/V, with Stokes I in Jy.
 - `freq` is in MHz. `TBIN`, `time_reso_raw`, `time_reso`, and `toa_sec` use seconds. `segment_length` uses raw samples. Burst-label bounds use indices in the **saved calibrated array**, with exclusive end indices.
-- Cut `toa_sec` is relative to the raw observation start from `STT_IMJD + (STT_SMJD + STT_OFFS)/86400`. The dedispersion reference is the highest frequency in the supplied channel axis. Establish the upstream TOA zero point, reference frequency, and any barycentric conversion before use.
-- `file_mjd` identifies sample zero of the saved product. A negative logical cut start is preserved with zero padding and an `n#########` filename token.
+- Cut `toa_sec` is relative to the raw observation start from `STT_IMJD + (STT_SMJD + STT_OFFS)/86400`. The dedispersion reference is the highest frequency in the supplied channel axis.
+- `file_mjd` identifies sample zero of the saved product. A cut that starts before the observation keeps its negative `start_sample`, and the missing samples are zero-padded.
 - `time_reso` already includes saved downsampling. Analysis uses this effective interval directly; target downsampling factors are relative to the raw input.
-- Peak flux is in Jy. Fluence is the time integral of mean spectral flux density in the accepted, RFI-filtered burst band, in Jy ms: `sum(profile - noise_mean) * time_reso * 1000`. Record the band and saved resolution when comparing observations. Isotropic energy requires additional source-distance and spectral assumptions supplied for that separate task.
+- Peak flux is in Jy. Fluence is the time integral of mean spectral flux density in the accepted, RFI-filtered burst band, in Jy ms: `sum(profile - noise_mean) * time_reso * 1000`. Widths are in ms, and `freq_low`, `freq_high`, and bandwidths are in MHz. Record the band and saved resolution when comparing observations. Isotropic energy requires additional source-distance and spectral assumptions supplied for that separate task.
 - DM uses pc cm^-3; RM uses rad m^-2. Search bounds and actual RM grid information belong in the run record.
 
 Check array dimensions, finite positive frequencies, timing, beam, observation, and label bounds. Establish the original product count from the raw FITS `NPOL` or verified calibrated-H5 `npol`:
@@ -26,13 +136,7 @@ Current detection, analysis, and common-RM consumers require the lowercase H5 at
 
 ## Calibration checks
 
-Record and compare the requested beam, RA/DEC, calibration FITS, NPZ, gain table, noise-diode period, RFI mode, saved resolution, and cropping. The nominal period is an observation input; the fold determines the phase and On/Off duty cycle.
-
-Calibration defaults `down_time=None` and `down_freq=None` select plot-friendly saved resolution. Resolve the actual factors from the input resolution and requested measurement before accepting those defaults.
-
-Verify `data`, `freq`, `rfi_mask`, `rfi_channel`, `gain`, and `gain_err`. Check `time_reso_raw`, `time_reso`, `down_time`, `down_freq`, `nchan_raw`, `nchan`, `npol`, `dm`, `beam`, `ra`, and `dec` against the run settings. Read the calibration files from `cal_fits` and `cal_npz`, the period from `noise_period_s`, and the RFI method from `rfi_fft`.
-
-Calibration keeps an existing `*_cal.h5` as it is and does not compare it with the current inputs or settings. Use the rerun reference to decide which products need recalibration.
+`scripts/check_products.py cal` verifies the datasets and attributes and prints the recorded `npol`, `dm`, `beam`, `ra`, `dec`, `down_time`, `down_freq`, `time_reso`, `noise_period_s`, `rfi_fft`, `cal_fits`, and `cal_npz`. Compare each with the requested beam, RA/DEC, calibration FITS, Tcal table, noise-diode period, RFI mode, and saved resolution, and compare the crop attributes with any requested cropping.
 
 ## Analysis gates and measurement scope
 
@@ -42,7 +146,7 @@ When a gate fails, retain the region with invalid status, NaN measurements, and 
 
 Four-product analysis recalculates RFI from all I/Q/U/V planes; two-product analysis uses I. Stored calibration channels, stored detection channels, recalculated channels, and robust local channel masks form the final union. The default applies channel masks only; `--rfi-pixel-mask` explicitly enables the additional time-frequency masks. Detection-stage RFI uses I/V for four products and I for two products.
 
-Intensity properties use the complete accepted time interval and accepted valid burst band. Individual RM/polarization use strong Stokes-I time samples selected by `--rm-peak-fraction` and `--rm-min-time-snr`, with optional `--rm-freq-min`/`--rm-freq-max`. Inspect `rm_time_indices`, `rm_time_sample_count`, and the RM frequency fields. Preserve sufficiently fine frequency resolution for both individual and joint high-|RM| searches.
+Intensity properties use the complete accepted time interval and accepted valid burst band. Individual RM/polarization use strong Stokes-I time samples selected by `--rm-peak-fraction` and `--rm-min-time-snr`, with optional `--rm-freq-min`/`--rm-freq-max`. Inspect `rm_time_indices`, `rm_time_sample_count`, and the RM frequency fields.
 
 ## Result states
 
@@ -75,4 +179,4 @@ Interpret RM-corrected linear polarization and PA together with RM reliability. 
 - `no_bursts`: every supplied H5 has an accepted empty label list. The current CSV contains headers and zero data rows.
 - `running` or `failed`: retain that execution state and its reason. Resolve the incomplete run before interpreting or summarizing scientific measurements.
 
-The CSV is invalidated when a new analysis run begins. Zero results write a fresh header-only table. The dashboard checks the manifest state when a manifest accompanies `burst_results.csv`.
+The CSV is invalidated when a new analysis run begins. The dashboard checks the manifest state when a manifest accompanies `burst_results.csv`.

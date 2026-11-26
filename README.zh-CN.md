@@ -8,7 +8,7 @@
 
 [![AFTER](https://img.shields.io/badge/FAST%20FRB-AFTER-1f6feb)](https://github.com/SukiYume/AFTER) [![GitHub Stars](https://img.shields.io/github/stars/SukiYume/AFTER.svg?label=Stars&logo=github)](https://github.com/SukiYume/AFTER) [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Codex Skill](https://img.shields.io/badge/Codex%20Skill-%E5%B7%B2%E5%8C%85%E5%90%AB-2ea44f)](skills/fast-frb-observation-processing/SKILL.md) [![Related](https://img.shields.io/badge/Search-DRAFTS-da282a)](https://github.com/SukiYume/DRAFTS)
 
-[项目概览](#项目概览) · [Agent 一句话安装](#agent-一句话安装) · [安装](#安装) · [处理流程](#after-处理流程) · [快速开始](#快速开始) · [数据契约](#数据契约) · [English](README.md)
+[项目概览](#项目概览) · [Agent 一句话安装](#agent-一句话安装) · [安装](#安装) · [处理流程](#after-处理流程) · [快速开始](#快速开始) · [批处理输入](#批处理输入与选项) · [数据契约](#数据契约) · [English](README.md)
 
 </div>
 
@@ -163,9 +163,7 @@ flowchart LR
 base project name date beam dm time
 ```
 
-每行对应的原始数据目录为 `/<base>/<project>/<name>/<date>/`。`time` 是相对观测起点的已确认 TOA 秒数，消色散参考频率为所用频率轴的最高频率。完整列定义见[批处理输入表](batch_processing/README.zh-CN.md#输入表)。
-
-扩展列保留原始场次、逐行裁切长度、精确采样窗口和输出日期。配套定标表支持按时期记录 DM、坐标和保存后的时间分辨率。
+每行对应的原始数据目录为 `/<base>/<project>/<name>/<date>/`。`time` 是相对观测起点的已确认 TOA 秒数，消色散参考频率为所用频率轴的最高频率。各列的含义、可选的扩展列和一张表含多个源时的用法见[事件表与批量裁切](#事件表与批量裁切)。
 
 ```bash
 python batch_processing/batch_cut_burst_data.py \
@@ -179,8 +177,6 @@ python batch_processing/batch_cut_burst_data.py \
 产物位于 `<output-root>/<date>/`，包含裁切 H5、定标所需的第一个匹配 beam FITS 和 `obs_info.json`。批处理默认裁切 `65536` 点。处理单次观测时，编辑 `after/cut_burst_data.py` 底部配置区，再运行 `python cut_burst_data.py`；这个入口的默认切片长度为 `4096` 点。
 
 Agent 流程的切片 TOA 保留两位小数，并保存原始候选图到最终切片的对应关系。近邻复核阈值为 `T_merge = 0.90 * segment_length * TBIN`：`49.152 us` 下的 `4096` 点对应 `201.33 ms` 切片和约 `0.18 s` 阈值。按实际采样间隔和切片长度重算阈值，并检查舍入后的中点能否保留信号与背景覆盖。
-
-扩展列（逐行窗口长度等）、重跑规则和一张表含多个源时的用法见[批处理文档](batch_processing/README.zh-CN.md#1-从标准事件表批量裁切)。
 
 ### 2. 定标
 
@@ -202,7 +198,7 @@ python batch_processing/batch_calibration.py \
   --workers 8
 ```
 
-输出位于 `<cal-root>/<FRB>/<date>/`。每个 beam 都需要输入日期目录中匹配的 `Mxx..._0001.fits`。[批量定标文档](batch_processing/README.zh-CN.md#2-批量流量与偏振定标)说明了同日回退和分辨率控制。默认分辨率适合目视检查；`--down-time 1` 保留原始时间分辨率，`--down-freq 1` 保留原始频率通道。批处理默认启用 FFT RFI，`--no-rfi-fft` 选择熵方法。
+输出位于 `<cal-root>/<FRB>/<date>/`。每个 beam 都需要输入日期目录中匹配的 `Mxx..._0001.fits`。默认的保存分辨率适合目视检查。批处理默认启用 FFT RFI，`--no-rfi-fft` 选择熵方法。保留原始分辨率和裁剪时间轴的选项、源表的可选列以及同日分段的回退见[源表与批量定标](#源表与批量定标)。
 
 处理单次观测时，编辑 `after/calibration.py` 中的 `BURST_DIR`、`OUTPUT_DIR`、RA/DEC、`NOISE_PERIOD_S`、分辨率和进程数，再运行 `python calibration.py`。
 
@@ -277,6 +273,77 @@ python -m after.burst_sync_rm \
 ```
 
 两种统计量、采样选择与经验误报检验见[共同 RM 测量](#共同-rm-测量)。
+
+## 批处理输入与选项
+
+本节补充快速开始第 1、2 步的细节：`batch_cut_burst_data.py` 的事件表和选项，`batch_calibration.py` 的源表和选项。
+
+### 事件表与批量裁切
+
+`batch_cut_burst_data.py` 读取空白字符分隔的 `*_Burst.txt`。首行可以是表头，表头也可以写成注释行（`# base project ...`）；每个数据行至少包含七列：
+
+| 列 | 含义 |
+|---|---|
+| `base` | 原始数据根的第一段路径，不含开头 `/`。 |
+| `project` | 项目目录名。 |
+| `name` | 原始观测 source 目录名。 |
+| `date` | 观测日期目录，通常为 `YYYYMMDD`。 |
+| `beam` | FAST beam 编号，例如 `1` 表示 `M01`。 |
+| `dm` | 用于裁切边界和 metadata 的 DM。 |
+| `time` | 相对选定原始场次起点的已确认 TOA，单位为秒。 |
+
+`time` 来自观测者或上游搜索结果。原始数据目录的写法 `/<base>/<project>/<name>/<date>/` 适用于 POSIX 观测数据归档。
+
+前七列之后的列由表头声明，可以有 `segment_length`、`output_date`、`raw_prefix`、`raw_first_index`、`raw_last_index`、`start_sample`、`raw_start_mjd`、`output_start_mjd` 和 `raw_access`。逐行 `segment_length` 优先于命令行默认值。`output_date` 支持 `YYYYMMDD` 和 `YYYYMMDD_N`。`raw_prefix` 选择一个场次，文件编号上下界限定连续的 FITS 序列。脚本支持普通 FITS 和 `.xz`、`.gz`、`.bz2` 压缩文件；同一文件同时有普通版和压缩版时优先读取普通版。复制出的定标 `_0001.fits` 为解压后的文件。
+
+`start_sample` 保留精确裁切起点，使显示为两位小数的 TOA 可以对应原有窗口。TOA 必须位于该窗口内。`raw_start_mjd` 要求选定场次的起点误差小于 1 ms。`raw_access` 记录已验证的读取账号，供处理人员安排访问。额外的来源列保留在表中，裁切程序忽略这些列。
+
+`output_start_mjd` 为合并场次指定统一输出时间原点。输出文件名和 `start_sample` 使用该原点，`file_mjd` 保留物理采样时间。JSON 的 `observations` 保存每个原始场次的真实起点；原始采样号可由时间原点之差和 H5 的 `start_sample` 推导。这组字段支持 FRB20201124A 现有的同日合并目录。
+
+`--segment-length` 给出表中没有 `segment_length` 的行使用的窗口长度。脚本按原始路径、日期、beam、DM、场次选择、输出日期和窗口长度分组，复制该 beam 的第一个匹配 FITS 作为定标参考，再逐个 TOA 裁切。`--dry-run` 检查表格分组和原始文件列表，检查过程只读取输入。
+
+H5 已经存在的切片会跳过。`--overwrite` 在开始重建前，对每个选定 source/output-date/beam 统一清理一次 H5，并刷新复制的定标 FITS。清理范围包含选定 TOA 之外的已有切片。`obs_info.json` 的字段见[观测摘要](#观测摘要)。
+
+一张事件表里有多个源时加 `--by-source`：每个源输出到 `<output-root>/<name>/<date>/`，文件名用 `name` 列。`--only-source` 和 `--only-date` 只处理指定的行，两者都可以重复给出。先用 `--dry-run` 检查分组：
+
+```bash
+python batch_processing/batch_cut_burst_data.py \
+  --burst-txt /path/to/catalogs/Selected_LongPeriod_Burst.txt \
+  --output-root /path/to/after_runs/long_period_cut \
+  --by-source \
+  --only-source FRBXXXX \
+  --only-date YYYYMMDD \
+  --workers 8 \
+  --dry-run
+```
+
+### 源表与批量定标
+
+`batch_calibration.py` 的输入目录按源和日期组织，切片 H5 和同波束的定标 FITS 放在一起：
+
+```text
+<root-dir>/
+  <FRB>/
+    <date>/
+      *.h5
+      *_0001.fits
+```
+
+源表由 `--dm-file` 指定，每行至少四列 `FRB_name DM RA DEC`。RA/DEC 可以使用冒号格式或 Astropy 可识别的带单位格式。源表 DM 用作源信息，定标读取各 cut H5 自身的 DM。输入日期目录里缺少同波束的 `_0001.fits` 时，批处理在准备阶段停止。
+
+可选的 `date_start date_end` 两列给出包含边界日期的 `YYYYMMDD` 范围，`-` 表示开放边界。第七列 `target_time_reso_ms` 记录保存后的时间分辨率。同一 FRB 可以按时期写多行；同日存在不同 DM 时，程序依据 cut H5 中的 DM 选行。同一 DM 的日期范围重叠会在运行前报错。分段输出日期使用前八位匹配。显式指定的 `--down-time`、`--target-time-reso-ms` 或 `--time-crop-samples` 优先于表中的时间分辨率。观测输入表在发布代码之外维护。
+
+对于 `YYYYMMDD_1`、`YYYYMMDD_2` 这类同日分段，噪声管折叠验证失败后，会依次尝试同日其他分段的同波束文件。全部候选验证失败时停止该组。实际采用的文件记录在 H5 的 `cal_fits` 属性中。
+
+`--only FRBXXXX FRBYYYY` 只处理指定的源。保存分辨率有以下选择：
+
+- 省略 `--down-time`、`--down-freq`：自动选择适合检查和画图的分辨率；
+- `--down-time 1`：保留原始时间分辨率；
+- `--down-freq 1`：保留原始频率通道；
+- `--time-crop-samples 512`：先围绕输入时间轴中心裁出 512 个原始采样点；未显式指定 `--down-time` 时会自动使用 1，且 JPG 直接按保存分辨率重画；
+- `--target-time-reso-ms 0.786432 --output-time-samples 512`：先对完整输入做定标，再按每个文件的原始分辨率自动计算整数时间下采样倍率，最后从下采样结果的中心裁出 512 点。`--target-time-reso-ms` 不能与 `--down-time` 并用，`--output-time-samples` 不能与 `--time-crop-samples` 并用。
+
+每个切片得到一个 `*_cal.h5` 和一张快视图 `*.jpg`。四路数据的每个定标 FITS 另有一张噪声管诊断图；两路数据（`NPOL=2`）只有 AA/BB，不画这张图。重跑规则见[定标 H5](#定标-h5)。
 
 ## 数据契约
 
@@ -376,10 +443,10 @@ rm_search_min, rm_search_max, rm_significance_threshold
 |---|---|
 | [`after/`](after/) | 裁切、定标、检测、测量和面板模块，通过 `python -m after.<模块>` 运行。 |
 | [`cut_burst_data.py`](cut_burst_data.py)、[`calibration.py`](calibration.py) | 直接启动入口，单观测配置保存在对应的 `after/` 模块中。 |
-| [`batch_processing/`](batch_processing/README.zh-CN.md) | 批量裁切和批量定标入口，以及输入表、输出布局和重跑参数。 |
+| [`batch_processing/`](batch_processing/) | 批量裁切和批量定标入口，以及事件表示例 `Burst.example.txt`。 |
 | [`models/`](models/)、[`gain_para.csv`](gain_para.csv)、[`highcal_20201014_psr_tny.npz`](highcal_20201014_psr_tny.npz) | 检测模型、FAST beam gain 参数和噪声管定标参考。 |
 | [`training/`](training/README.zh-CN.md) | 检测模型训练、验证和预览。 |
-| [`skills/fast-frb-observation-processing/`](skills/fast-frb-observation-processing/) | Agent 操作协议与参考文档。 |
+| [`skills/fast-frb-observation-processing/`](skills/fast-frb-observation-processing/) | Agent 操作协议、参考文档和辅助脚本。 |
 | [`requirements.txt`](requirements.txt)、[`requirements-training.txt`](requirements-training.txt) | 运行依赖和训练附加依赖。 |
 
 [`after/__init__.py`](after/__init__.py) 根据仓库位置解析内置运行资源，资源查找与执行命令时的工作目录无关。

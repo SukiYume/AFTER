@@ -1,6 +1,20 @@
 # Common-RM processing
 
-Use this mode for a requested common-RM search. Run `python -m after.burst_sync_rm` with the README example, run-specific paths, and justified RM bounds. Select an output directory that has yet to be created; the CLI requires a new directory. Add `--recursive` when H5 files occupy nested directories. Declare the RM test windows before inspecting search results.
+Use this mode for a requested common-RM search. Run it from the repository root with run-specific paths and justified RM bounds:
+
+```bash
+python -m after.burst_sync_rm \
+  --cal-dir <cal-root>/<FRB>/<date> \
+  --output-dir <joint-rm>/<FRB>/<date> \
+  --rm-min -1000 \
+  --rm-max 1000 \
+  --test-window full:-1000:1000 \
+  --n-null 1000
+```
+
+Select an output directory that has yet to be created; the CLI requires a new directory. Add `--recursive` when H5 files occupy nested directories, or pass `--file-list` with one H5 path per line to choose the files. Declare the RM test windows before inspecting search results: repeat `--test-window NAME:LOW:HIGH`, each inside the RM bounds. Set `--rm-min` and `--rm-max` for the science case, because the defaults span ±50000 rad m^-2.
+
+The selection, RFI, weighting, and null-trial options keep their defaults unless the request sets them; `--help` lists them. Change one only with a stated reason, and record it with the run.
 
 ## Input and selection
 

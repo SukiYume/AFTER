@@ -8,7 +8,7 @@ From confirmed burst TOAs to calibrated, reviewable FAST FRB measurements
 
 [![AFTER](https://img.shields.io/badge/FAST%20FRB-AFTER-1f6feb)](https://github.com/SukiYume/AFTER) [![GitHub Stars](https://img.shields.io/github/stars/SukiYume/AFTER.svg?label=Stars&logo=github)](https://github.com/SukiYume/AFTER) [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Codex Skill](https://img.shields.io/badge/Codex%20Skill-included-2ea44f)](skills/fast-frb-observation-processing/SKILL.md) [![Related](https://img.shields.io/badge/Search-DRAFTS-da282a)](https://github.com/SukiYume/DRAFTS)
 
-[Overview](#overview) · [Agent setup](#agent-one-prompt-setup) · [Installation](#installation) · [Workflow](#after-workflow) · [Quick start](#quick-start) · [Data contracts](#data-contracts) · [简体中文](README.zh-CN.md)
+[Overview](#overview) · [Agent setup](#agent-one-prompt-setup) · [Installation](#installation) · [Workflow](#after-workflow) · [Quick start](#quick-start) · [Batch inputs](#batch-inputs-and-options) · [Data contracts](#data-contracts) · [简体中文](README.zh-CN.md)
 
 </div>
 
@@ -163,9 +163,7 @@ Create a whitespace-separated TOA table from [`batch_processing/Burst.example.tx
 base project name date beam dm time
 ```
 
-Each row resolves raw data under `/<base>/<project>/<name>/<date>/`. `time` is the confirmed TOA in seconds from the observation start, with the highest frequency as the dedispersion reference. See the [batch input table](batch_processing/README.md#input-table) for column definitions.
-
-Named extension columns preserve the raw scan, per-row cut length, exact sample window, and output date. The companion calibration table supports date-dependent DM, coordinates, and saved time resolution.
+Each row resolves raw data under `/<base>/<project>/<name>/<date>/`. `time` is the confirmed TOA in seconds from the observation start, with the highest frequency as the dedispersion reference. [Event table and batch cutting](#event-table-and-batch-cutting) defines the columns, the optional extension columns, and the layout for a table that holds several sources.
 
 ```bash
 python batch_processing/batch_cut_burst_data.py \
@@ -179,8 +177,6 @@ python batch_processing/batch_cut_burst_data.py \
 This creates `<output-root>/<date>/` with cut H5, the first matching beam FITS for calibration, and `obs_info.json`. The batch default is `65536` samples. For a single observation, edit the configuration block at the bottom of `after/cut_burst_data.py`, whose default cut length is `4096`, then run `python cut_burst_data.py`.
 
 The agent workflow records cut TOAs to two decimal places and preserves their original candidate/figure mapping. Close-candidate review uses `T_merge = 0.90 * segment_length * TBIN`: `4096` samples at `49.152 us` give a `201.33 ms` cut and an approximately `0.18 s` merge threshold. Recompute the threshold for your resolution and cut length, then check that the rounded midpoint preserves signal and background coverage.
-
-The [batch guide](batch_processing/README.md#1-cut-a-standard-event-catalog) covers the extended columns, such as per-row window lengths, the rerun rule, and catalogs that hold several sources.
 
 ### 2. Calibrate
 
@@ -202,7 +198,7 @@ python batch_processing/batch_calibration.py \
   --workers 8
 ```
 
-Outputs are written below `<cal-root>/<FRB>/<date>/`. Each beam requires a matching `Mxx..._0001.fits` in the input date directory. The [batch calibration guide](batch_processing/README.md#2-batch-flux-and-polarization-calibration) describes same-day fallback and resolution controls. The defaults choose resolution for visual review; `--down-time 1` preserves raw time resolution, and `--down-freq 1` preserves raw frequency channels. FFT RFI detection is enabled by default; `--no-rfi-fft` selects entropy mode.
+Outputs are written below `<cal-root>/<FRB>/<date>/`. Each beam requires a matching `Mxx..._0001.fits` in the input date directory. The default saved resolution suits visual review. FFT RFI detection is enabled by default; `--no-rfi-fft` selects entropy mode. [Source table and batch calibration](#source-table-and-batch-calibration) covers the options that keep raw resolution or crop the time axis, the optional source-table columns, and the same-day fallback.
 
 For a single observation, edit `BURST_DIR`, `OUTPUT_DIR`, RA/DEC, `NOISE_PERIOD_S`, resolution, and worker settings in `after/calibration.py`, then run `python calibration.py`.
 
@@ -277,6 +273,77 @@ python -m after.burst_sync_rm \
 ```
 
 The [common-RM contract](#common-rm-measurements) defines the two statistics, sample selection, and empirical false-alarm tests.
+
+## Batch inputs and options
+
+This section gives the details behind quick-start steps 1 and 2: the event table and options of `batch_cut_burst_data.py`, and the source table and options of `batch_calibration.py`.
+
+### Event table and batch cutting
+
+`batch_cut_burst_data.py` reads a whitespace-separated `*_Burst.txt`. A header is optional and may be written as a comment line (`# base project ...`); each data row must contain at least seven columns:
+
+| Column | Meaning |
+|---|---|
+| `base` | First component of the raw-data root, without the leading `/`. |
+| `project` | Project directory. |
+| `name` | Raw-observation source directory. |
+| `date` | Observation date directory, normally `YYYYMMDD`. |
+| `beam` | FAST beam number; for example, `1` selects `M01`. |
+| `dm` | DM used for cut boundaries and metadata. |
+| `time` | Confirmed TOA in seconds from the start of the selected raw scan. |
+
+`time` comes from the observer or an upstream search product. The raw-directory form `/<base>/<project>/<name>/<date>/` targets POSIX observation archives.
+
+The header names any additional columns after the first seven: `segment_length`, `output_date`, `raw_prefix`, `raw_first_index`, `raw_last_index`, `start_sample`, `raw_start_mjd`, `output_start_mjd`, and `raw_access`. A per-row `segment_length` takes priority over the CLI default. `output_date` supports `YYYYMMDD` and `YYYYMMDD_N`. `raw_prefix` selects one scan, and the index bounds select a continuous numeric FITS sequence. Plain, `.xz`, `.gz`, and `.bz2` FITS are supported; a plain copy takes priority when both forms exist. The copied calibration `_0001.fits` is decompressed.
+
+`start_sample` preserves the exact window start when a displayed TOA has been rounded. The TOA must lie inside this window. `raw_start_mjd` checks the selected scan start within 1 ms. `raw_access` records verified read access for the processing operator. Additional provenance columns are retained in the table and ignored by the cutter.
+
+`output_start_mjd` sets a shared output time origin for merged scans. Output filenames and `start_sample` use this origin; `file_mjd` preserves the physical sample time. The JSON `observations` records each raw scan's true start; the raw sample index follows from the origin difference and the H5 `start_sample`. This supports the merged same-date FRB20201124A layout.
+
+`--segment-length` sets the window length for rows without their own `segment_length`. The cutter groups rows by raw path, date, beam, DM, scan selection, output date, and window length; copies the first matching beam FITS needed for calibration; and then cuts every TOA. `--dry-run` validates the table groups and raw file lists without writing outputs.
+
+A cut whose H5 already exists is skipped. `--overwrite` clears each selected source/output-date/beam once before rebuilding all its groups and refreshes the copied calibration FITS. This clearing scope includes existing cuts beyond the selected TOAs. The fields of `obs_info.json` are listed under [Observation summary](#observation-summary).
+
+When one table holds several sources, add `--by-source`. Each source is written to `<output-root>/<name>/<date>/`, and its files are named after the `name` column. `--only-source` and `--only-date` restrict the rows that are processed; both can be repeated. Check the groups with `--dry-run` first:
+
+```bash
+python batch_processing/batch_cut_burst_data.py \
+  --burst-txt /path/to/catalogs/Selected_LongPeriod_Burst.txt \
+  --output-root /path/to/after_runs/long_period_cut \
+  --by-source \
+  --only-source FRBXXXX \
+  --only-date YYYYMMDD \
+  --workers 8 \
+  --dry-run
+```
+
+### Source table and batch calibration
+
+`batch_calibration.py` expects the input organized by source and date, with the cut H5 files and the same-beam calibration FITS side by side:
+
+```text
+<root-dir>/
+  <FRB>/
+    <date>/
+      *.h5
+      *_0001.fits
+```
+
+`--dm-file` names the source table; each row has at least the four columns `FRB_name DM RA DEC`. RA and DEC may use colon notation or another Astropy-readable unit format. The table DM provides source metadata; calibration reads each cut H5's own DM. A missing same-beam `_0001.fits` in an input date directory stops batch preparation.
+
+Optional `date_start date_end` columns give inclusive `YYYYMMDD` bounds; `-` leaves a boundary open. A seventh column, `target_time_reso_ms`, records the saved time resolution. One source can have several epoch rows. Same-date rows with different DMs are selected using each cut H5's DM; overlapping rows with the same DM are rejected. Split output dates use their first eight digits. Explicit `--down-time`, `--target-time-reso-ms`, or `--time-crop-samples` settings take priority over the table resolution. Observation input tables are maintained outside the release.
+
+For split same-day directories such as `YYYYMMDD_1` and `YYYYMMDD_2`, a noise-folding validation failure triggers a search through other segments of the same date and beam. If every candidate fails validation, processing stops for that group. The file that was used is recorded in the H5 attribute `cal_fits`.
+
+`--only FRBXXXX FRBYYYY` limits processing to the named sources. Saved-resolution choices:
+
+- omit `--down-time` and `--down-freq` for automatic, plot-friendly values;
+- use `--down-time 1` to retain the raw time resolution;
+- use `--down-freq 1` to retain the raw frequency channels;
+- use `--time-crop-samples 512` to center-crop 512 raw time samples before downsampling; unless explicitly overridden, time downsampling becomes 1 and the JPG is redrawn directly at the saved resolution;
+- use `--target-time-reso-ms 0.786432 --output-time-samples 512` to calibrate the complete input first, choose a separate integer time-downsampling factor for each raw resolution, and only then center-crop the downsampled result to 512 samples. `--target-time-reso-ms` cannot be combined with `--down-time`, and `--output-time-samples` cannot be combined with `--time-crop-samples`.
+
+Each cut yields one `*_cal.h5` and one quicklook `*.jpg`. Four-product data also get a noise-diode diagnostic plot for each calibration FITS; two-product data (`NPOL=2`) have only AA/BB and skip this plot. The rerun rule is described under [Calibrated H5](#calibrated-h5).
 
 ## Data contracts
 
@@ -376,10 +443,10 @@ Stokes-I samples above the absolute `--min-time-snr` floor are ranked across all
 |---|---|
 | [`after/`](after/) | Cutting, calibration, detection, measurement, and dashboard modules, run as `python -m after.<module>`. |
 | [`cut_burst_data.py`](cut_burst_data.py), [`calibration.py`](calibration.py) | Direct launchers; single-observation settings live in the matching `after/` modules. |
-| [`batch_processing/`](batch_processing/README.md) | Batch cutting and calibration entry points, input schemas, output layouts, and rerun options. |
+| [`batch_processing/`](batch_processing/) | Batch cutting and calibration entry points, and the example event table `Burst.example.txt`. |
 | [`models/`](models/), [`gain_para.csv`](gain_para.csv), [`highcal_20201014_psr_tny.npz`](highcal_20201014_psr_tny.npz) | Detector checkpoint, FAST beam gain parameters, and noise-calibration reference. |
 | [`training/`](training/README.md) | Detector training, validation, and preview. |
-| [`skills/fast-frb-observation-processing/`](skills/fast-frb-observation-processing/) | Agent operating protocol and reference documents. |
+| [`skills/fast-frb-observation-processing/`](skills/fast-frb-observation-processing/) | Agent operating protocol, reference documents, and helper scripts. |
 | [`requirements.txt`](requirements.txt), [`requirements-training.txt`](requirements-training.txt) | Runtime and additional training dependencies. |
 
 [`after/__init__.py`](after/__init__.py) resolves bundled runtime assets relative to the repository, so asset lookup is independent of the caller's working directory.
