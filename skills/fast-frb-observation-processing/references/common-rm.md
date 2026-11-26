@@ -18,25 +18,25 @@ The selection, RFI, weighting, and null-trial options keep their defaults unless
 
 ## Input and selection
 
-- Require four original polarization products and accepted H5 labels. Two-product files are skipped with a recorded reason. Inspect legacy NPOL provenance.
-- Verify saved frequency resolution for the requested absolute RM. Use a sufficiently fine calibrated product when channel averaging limits the search.
-- Each accepted region is a component. Use the union of stored and recalculated **channel-level** RFI masks. Keep the production channel-only policy.
-- Candidate time samples are selected using Stokes I alone, above the absolute S/N floor. Rank samples jointly and retain the prefix maximizing `sum(I_sample_S/N**2) / sqrt(n_selected)`.
-- The synchronization unit is a selected time sample. All retained samples can come from one strong component. Report the actual contributing components and their influence in the run result.
+- The search needs four original polarization products and accepted H5 labels. It reads `npol` from each file and skips two-product files with a recorded reason.
+- The saved frequency resolution must suit the requested absolute RM (channel-width criterion in section 5 of `SKILL.md`). Evaluate it here only when the bounds exceed those considered at calibration or the files were calibrated outside this run, and use a sufficiently fine calibrated product when channel averaging limits the search.
+- Each accepted region is a component. The search masks the union of stored and recalculated **channel-level** RFI; leave that default in place.
+- Candidate time samples are selected from Stokes I alone, above the absolute S/N floor. The tool ranks the samples jointly and keeps the prefix that maximizes `sum(I_sample_S/N**2) / sqrt(n_selected)`.
+- The synchronization unit is a selected time sample, so all retained samples can come from one strong component. Report the actual contributing components and their influence.
 
 ## Methods and significance
 
-Report both production PA-independent statistics: `time_pa_power`, the sum of per-time Faraday powers normalized by Q/U noise variance, and `linear_degree_stack`, the fixed-weight stack of standardized per-component RM-versus-linear-degree curves. Preserve their recorded selection and weighting rules.
+The tool computes two PA-independent statistics; report both. `time_pa_power` is the sum of per-time Faraday powers normalized by Q/U noise variance, and `linear_degree_stack` is the fixed-weight stack of standardized per-component RM-versus-linear-degree curves.
 
-Use off-pulse trials with matching time-sample counts and channel masks for significance. State the RM window to which each empirical p-value applies. Compare results only with the matching window's null calibration.
+Significance comes from off-pulse trials with matching time-sample counts and channel masks. State the RM window to which each empirical p-value applies, and compare a result only with the null calibration of the same window.
 
-The RM grid is derived automatically from effective lambda-squared coverage. Users supply RM bounds; record the selected spacing, RMSF FWHM and grid size.
+The RM grid is derived automatically from the effective lambda-squared coverage; the user supplies only the bounds. The run summary records the spacing, RMSF FWHM, and grid size.
 
 ## Verify and report
 
-Read `run_summary.json` and `run_manifest.json` first, then check the artifacts appropriate to their status. Verify `burst_sync_rm_summary.csv`, `selected_bursts.csv`, `time_sample_selection.csv`, `leave_one_burst_out.csv`, and `burst_sync_rm.png` against the recorded selection and counts.
+Read `run_summary.json` and `run_manifest.json` first; they record the status, the selection, and the counts. Confirm that the artifacts for that status exist (`burst_sync_rm_summary.csv`, `selected_bursts.csv`, `time_sample_selection.csv`, `leave_one_burst_out.csv`, and `burst_sync_rm.png`) and look at the plot. The tables are written by the same run as the summary, so read them for the report and skip a cross-check of their counts.
 
-A run with eligible components also writes `burst_sync_rm_curves.npz`; completed null trials add `offpulse_null_maxima.npz` and `offpulse_pool_indices.npz`. A `no_eligible_components` result contains status summaries, selection tables, and an explanatory plot, with `artifacts.curves` set to null. Apply this status-specific artifact contract during verification.
+A run with eligible components also writes `burst_sync_rm_curves.npz`; completed null trials add `offpulse_null_maxima.npz` and `offpulse_pool_indices.npz`. A `no_eligible_components` result contains status summaries, selection tables, and an explanatory plot, with `artifacts.curves` set to null. Expect the artifact set that matches the status.
 
 - `robust_both_methods` records empirical p-values at or below 0.01 for both methods and peak agreement within one RMSF in the summary's primary window.
 - `marginal_both_methods` records consistent peaks with both p-values at or below 0.05.

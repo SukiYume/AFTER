@@ -176,7 +176,7 @@ python batch_processing/batch_cut_burst_data.py \
 
 产物位于 `<output-root>/<date>/`，包含裁切 H5、定标所需的第一个匹配 beam FITS 和 `obs_info.json`。批处理默认裁切 `65536` 点。处理单次观测时，编辑 `after/cut_burst_data.py` 底部配置区，再运行 `python cut_burst_data.py`；这个入口的默认切片长度为 `4096` 点。
 
-Agent 流程的切片 TOA 保留两位小数，并保存原始候选图到最终切片的对应关系。近邻复核阈值为 `T_merge = 0.90 * segment_length * TBIN`：`49.152 us` 下的 `4096` 点对应 `201.33 ms` 切片和约 `0.18 s` 阈值。按实际采样间隔和切片长度重算阈值，并检查舍入后的中点能否保留信号与背景覆盖。
+标准流程里切片 TOA 保留两位小数，并保存原始候选图到最终切片的对应关系。相距不超过 `0.01 s` 的 TOA 当作同一个信号。信号之间相距小于 `T_merge = 0.90 * segment_length * TBIN` 时默认切进同一个窗口：`49.152 us` 下的 `4096` 点对应 `201.33 ms` 切片和约 `0.18 s` 阈值。对着信号确认窗口能把它们都完整包住；包住一个、另一个只包住一部分时，用 `start_sample` 把这一组拆成两个首尾相接、互不重叠的切片。
 
 ### 2. 定标
 
@@ -296,7 +296,7 @@ python -m after.burst_sync_rm \
 
 前七列之后的列由表头声明，可以有 `segment_length`、`output_date`、`raw_prefix`、`raw_first_index`、`raw_last_index`、`start_sample`、`raw_start_mjd`、`output_start_mjd` 和 `raw_access`。逐行 `segment_length` 优先于命令行默认值。`output_date` 支持 `YYYYMMDD` 和 `YYYYMMDD_N`。`raw_prefix` 选择一个场次，文件编号上下界限定连续的 FITS 序列。脚本支持普通 FITS 和 `.xz`、`.gz`、`.bz2` 压缩文件；同一文件同时有普通版和压缩版时优先读取普通版。复制出的定标 `_0001.fits` 为解压后的文件。
 
-`start_sample` 保留精确裁切起点，使显示为两位小数的 TOA 可以对应原有窗口。TOA 必须位于该窗口内。`raw_start_mjd` 要求选定场次的起点误差小于 1 ms。`raw_access` 记录已验证的读取账号，供处理人员安排访问。额外的来源列保留在表中，裁切程序忽略这些列。
+`start_sample` 给出精确的裁切起点：用来放置拆分后首尾相接的两个切片，也用来让显示为两位小数的 TOA 对应原有窗口。TOA 必须位于该窗口内。`raw_start_mjd` 要求选定场次的起点误差小于 1 ms。`raw_access` 记录已验证的读取账号，供处理人员安排访问。额外的来源列保留在表中，裁切程序忽略这些列。
 
 `output_start_mjd` 为合并场次指定统一输出时间原点。输出文件名和 `start_sample` 使用该原点，`file_mjd` 保留物理采样时间。JSON 的 `observations` 保存每个原始场次的真实起点；原始采样号可由时间原点之差和 H5 的 `start_sample` 推导。这组字段支持 FRB20201124A 现有的同日合并目录。
 

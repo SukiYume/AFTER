@@ -5,7 +5,7 @@
 #   cal      : 定标目录（递归）。逐个 *_cal.h5 查数据集形状、属性和快视图；给了 --cut-dir 时查每个切片都有定标产物。
 #   det      : 定标目录（递归）。逐个 *_cal.h5 查标注的字段和边界、检测阶段的 RFI 产物；给了 --det-dir 时查 detections.json 和诊断图。
 #   analysis : 分析输出目录。查清单的状态、结果表的行数和各状态的计数；给了 --cal-dir 时查分析之后文件和标注有没有变。
-# 只读，不改任何文件。请求的参数是否正确要由人对照：cut 和 cal 会打印实际记录的设置。
+# 只读，不改任何文件。请求的参数是否正确要由人对照：cut、cal 和 analysis 会打印实际记录的设置，det 打印每个文件的标注个数。
 # 输出：屏幕上先是汇总，再是每个问题一行；有问题时退出码为 1。
 # 运行：python check_products.py cut 切片日期目录
 #       python check_products.py cal 定标目录 [--cut-dir 切片目录]
@@ -23,12 +23,14 @@ CAL_ATTRS       = (                                                             
     "file_mjd", "obs_start_mjd", "start_sample", "toa_sec", "time_reso_raw", "time_reso", "down_time", "down_freq", "plot_down_time", "plot_down_freq",
     "nchan_raw", "nsamp_raw", "nchan", "nsamp", "dm", "beam", "npol", "ra", "dec", "rfi_fraction", "rfi_fft", "cal_fits", "cal_npz", "noise_period_s",
 )
-CAL_DATASETS    = ("data", "freq", "rfi_mask", "rfi_channel", "gain", "gain_err")                                                                        # 定标 H5 的数据集
-CUT_SETTINGS    = ("npol", "nchan", "segment_length", "time_reso", "dm", "beam")                                                                         # 切片阶段打印出来供人对照的属性
-CAL_SETTINGS    = ("npol", "dm", "beam", "ra", "dec", "down_time", "down_freq", "time_reso", "noise_period_s", "rfi_fft", "cal_fits", "cal_npz")         # 定标阶段打印出来供人对照的属性
-REGION_KEYS     = ("time_start", "time_end", "freq_start", "freq_end")                                                                                   # 一个标注区域必须有的字段
-OBS_INFO_FIELDS = ("source_name", "observation_date", "obs_start_mjd", "obs_duration_sec", "observations", "bursts")                                     # obs_info.json 的顶层字段
-STATUS_COLUMNS  = ("properties_status", "dm_status", "rm_status")                                                                                        # 结果表里清单会计数的状态列
+CAL_RECORD_ATTRS = ("rfi_fft", "cal_fits", "cal_npz", "noise_period_s")              # 较早版本的定标不写这四项记录；后续各阶段不读它们，缺了只作说明
+CAL_DATASETS     = ("data", "freq", "rfi_mask", "rfi_channel", "gain", "gain_err")   # 定标 H5 的数据集
+CUT_SETTINGS     = ("npol", "nchan", "segment_length", "time_reso", "dm", "beam")    # 切片阶段打印出来供人对照的属性
+CAL_SETTINGS     = ("npol", "dm", "beam", "ra", "dec", "down_time", "down_freq", "time_reso", "nsamp", "noise_period_s", "rfi_fft", "cal_fits", "cal_npz")  # 定标阶段打印出来供人对照的属性
+CROP_SETTINGS    = ("time_crop_samples", "target_time_reso", "output_time_samples")  # 做过裁剪的定标 H5 才有的属性，有就一并打印
+REGION_KEYS      = ("time_start", "time_end", "freq_start", "freq_end")              # 一个标注区域必须有的字段
+OBS_INFO_FIELDS  = ("source_name", "observation_date", "obs_start_mjd", "obs_duration_sec", "observations", "bursts")  # obs_info.json 的顶层字段
+STATUS_COLUMNS   = ("properties_status", "dm_status", "rm_status")                   # 结果表里清单会计数的状态列
 
 
 # 把 H5 的 attrs["bursts"] 解码成区域列表
@@ -39,10 +41,10 @@ def decode_labels(value):
     return json.loads(value)
 
 
-# 把一组文件的若干属性整理成 "属性名: 出现过的取值" 的文字行，供人与请求的设置对照
+# 把一组文件的若干属性整理成 "属性名: 出现过的取值" 的文字行，供人与请求的设置对照；某个文件没有这个属性时记作 "无"
 def settings_lines(values, names):
 
-    return [f"  {name}: {sorted(set(str(row[name]) for row in values))}" for name in names]
+    return [f"  {name}: {sorted(set(str(row.get(name, '无')) for row in values))}" for name in names]
 
 
 # 核对一个切片日期目录，返回 (问题列表, 汇总行列表)
@@ -97,18 +99,20 @@ def check_cal(directory, cut_dir):
     files = sorted(directory.rglob("*_cal.h5"))
     if not files: return [f"{directory} 下没有 *_cal.h5"], []
 
-    # 1. 逐个定标 H5：数据集、属性、各数据集的形状、分辨率、快视图
+    # 1. 逐个定标 H5：数据集、属性、各数据集的形状、分辨率、快视图。只缺 CAL_RECORD_ATTRS 的是旧版产物，照常核对其余各项
     problems, recorded = [], []
+    legacy             = 0  # 旧版产物的个数
     for path in files:
         name = path.relative_to(directory).as_posix()
         with h5py.File(path, "r") as f:
             missing = [key for key in CAL_DATASETS if key not in f] + [key for key in CAL_ATTRS if key not in f.attrs]
-            if missing:
+            if any(key not in CAL_RECORD_ATTRS for key in missing):
                 problems.append(f"{name}: 缺少 {', '.join(missing)}")
                 continue
             attrs  = dict(f.attrs)
             shapes = {key: f[key].shape for key in CAL_DATASETS}
         recorded.append(attrs)
+        legacy      += bool(missing)
         nsamp, nchan = int(attrs["nsamp"]), int(attrs["nchan"])
         expected     = {"data": (4, nsamp, nchan), "freq": (nchan,), "rfi_mask": (nsamp, nchan), "rfi_channel": (nchan,), "gain": (nchan,), "gain_err": (nchan,)}
         if shapes != expected: problems.append(f"{name}: 数据集的形状是 {shapes}，按 nsamp={nsamp}、nchan={nchan} 应为 {expected}")
@@ -123,7 +127,10 @@ def check_cal(directory, cut_dir):
         if cuts - cals: problems.append(f"这些切片没有定标产物: {sorted(cuts - cals)}")
         if cals - cuts: problems.append(f"这些定标产物没有对应的切片: {sorted(cals - cuts)}")
 
-    return problems, [f"{len(files)} 个定标文件；记录的设置："] + settings_lines(recorded, CAL_SETTINGS)
+    crop  = tuple(name for name in CROP_SETTINGS if any(name in attrs for attrs in recorded))
+    notes = [f"  其中 {legacy} 个是旧版定标产物，没有记录 {'、'.join(CAL_RECORD_ATTRS)}；后续各阶段不读这几项，可以继续处理"] if legacy else []
+
+    return problems, [f"{len(files)} 个定标文件；记录的设置："] + settings_lines(recorded, CAL_SETTINGS + crop) + notes
 
 
 # 核对检测阶段的产物，返回 (问题列表, 汇总行列表)
@@ -167,7 +174,7 @@ def check_det(cal_dir, det_dir):
                 if key in counts and len(records[key]["bursts"]) != counts[key]: problems.append(f"{key}: detections.json 记了 {len(records[key]['bursts'])} 个区域，H5 里是 {counts[key]} 个")
                 if not (det_dir / "plots" / (Path(key).name[: -len(".h5")] + "_det.png")).is_file(): problems.append(f"{key}: 缺少诊断图")
 
-    return problems, [f"{len(files)} 个定标文件；有标注 {len(counts)} 个，其中空标注 {sum(n == 0 for n in counts.values())} 个；共 {sum(counts.values())} 个区域"]
+    return problems, [f"{len(files)} 个定标文件；有标注 {len(counts)} 个，其中空标注 {sum(n == 0 for n in counts.values())} 个；共 {sum(counts.values())} 个区域"] + [f"  {key}: {count} 个区域" for key, count in sorted(counts.items())]
 
 
 # 核对分析阶段的产物，返回 (问题列表, 汇总行列表)
@@ -208,7 +215,7 @@ def check_analysis(directory, cal_dir):
             now = "没有标注" if count is None else f"有 {count} 个"
             if count != listed[name]["accepted_regions"]: problems.append(f"{name}: 分析时有 {listed[name]['accepted_regions']} 个区域，现在的 H5 里{now}")
 
-    return problems, [f"清单状态 {status}；{manifest['file_count']} 个文件，{manifest['accepted_regions']} 个区域，结果表 {len(rows)} 行"] + [f"  {column}: {manifest[f'{column}_counts']}" for column in STATUS_COLUMNS]
+    return problems, [f"清单状态 {status}；{manifest['file_count']} 个文件，{manifest['accepted_regions']} 个区域，结果表 {len(rows)} 行"] + [f"  {column}: {manifest[f'{column}_counts']}" for column in STATUS_COLUMNS] + [f"  记录的参数: {json.dumps(manifest['parameters'], ensure_ascii=False)}"]
 
 
 if __name__ == "__main__":

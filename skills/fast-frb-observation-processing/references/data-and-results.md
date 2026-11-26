@@ -1,6 +1,6 @@
 # Data and result contracts
 
-Use this reference to write input tables, to validate the products of each stage, and to interpret analysis results. Inspect the active code when a field or option is missing here.
+Use this reference to write input tables, to look up what a product holds when a check reports a problem, and to interpret analysis results. Inspect the active code when a field or option is missing here.
 
 ## Input tables
 
@@ -28,7 +28,7 @@ A header line starting with `base project name date beam dm time`, plain or comm
 | `output_date` | Output date directory, `YYYYMMDD` or `YYYYMMDD_N`; defaults to `date`. |
 | `raw_prefix` | File-name part before `_<index>.fits`. It selects one scan when a directory holds several and requires a continuous index sequence. |
 | `raw_first_index`, `raw_last_index` | Bounds on the FITS index within the scan. |
-| `start_sample` | Exact start sample of the cut window. Use it to keep an established window when the TOA was rounded to two decimals; the TOA must lie inside the window. |
+| `start_sample` | Exact start sample of the cut window. Use it for the two adjacent cuts of a split group (`toa_plan.py --split` gives the values), or to keep an established window when the TOA was rounded to two decimals; the TOA must lie inside the window. |
 | `raw_start_mjd` | Expected start MJD of the scan. The run stops when the selected files start more than 1 ms away from it. |
 | `output_start_mjd` | Shared time origin for scans merged into one output date. File names and `start_sample` count from this origin; `file_mjd` keeps the physical sample time. |
 | `raw_access` | Account that can read the raw data; it appears only in the error for a missing raw directory. |
@@ -71,7 +71,7 @@ Each cut date directory has one `obs_info.json` with `source_name`, `observation
 - The top-level `obs_duration_sec` is the union of the scan intervals, so simultaneous beams count once.
 - Each `bursts` entry holds `file` and `toa_sec`, measured from the top-level `obs_start_mjd`.
 
-The summary is rebuilt from the scan records and the H5 files present in the directory; check that its burst count equals the number of cut files.
+The summary is rebuilt from the scan records and the H5 files present in the directory; `check_products.py cut` compares its burst list with the cut files.
 
 ### Calibrated H5
 
@@ -86,6 +86,8 @@ Calibrating `<cut stem>.h5` writes `<cut stem>_cal.h5` and the quicklook `<cut s
 | `gain`, `gain_err` | `(nchan,)`, K/Jy. |
 
 The attributes are `file_mjd`, `obs_start_mjd`, `start_sample`, `toa_sec`, `time_reso_raw`, `time_reso`, `down_time`, `down_freq`, `plot_down_time`, `plot_down_freq`, `nchan_raw`, `nsamp_raw`, `nchan`, `nsamp`, `dm`, `beam`, `npol`, `ra`, `dec`, `rfi_fraction`, `rfi_fft`, `cal_fits`, `cal_npz`, and `noise_period_s`. A cropped product also records `source_file_mjd`, `source_start_sample`, and `time_crop_start_raw`, with `time_crop_samples` for a raw-sample crop or `target_time_reso`, `time_crop_stage`, `nsamp_before_output_crop`, `output_time_samples`, and `time_crop_start_downsampled` for a crop after downsampling.
+
+Products written before `rfi_fft`, `cal_fits`, `cal_npz`, and `noise_period_s` were recorded lack these four attributes. Later stages do not read them; the check lists such files without failing, and their calibration settings cannot be compared with a request.
 
 ### Detection products
 
@@ -120,29 +122,25 @@ The analysis output directory holds `burst_results.csv`, `analysis_manifest.json
 - `file_mjd` identifies sample zero of the saved product. A cut that starts before the observation keeps its negative `start_sample`, and the missing samples are zero-padded.
 - `time_reso` already includes saved downsampling. Analysis uses this effective interval directly; target downsampling factors are relative to the raw input.
 - Peak flux is in Jy. Fluence is the time integral of mean spectral flux density in the accepted, RFI-filtered burst band, in Jy ms: `sum(profile - noise_mean) * time_reso * 1000`. Widths are in ms, and `freq_low`, `freq_high`, and bandwidths are in MHz. Record the band and saved resolution when comparing observations. Isotropic energy requires additional source-distance and spectral assumptions supplied for that separate task.
-- DM uses pc cm^-3; RM uses rad m^-2. Search bounds and actual RM grid information belong in the run record.
+- DM uses pc cm^-3; RM uses rad m^-2. The result table records the search bounds and the actual RM grid.
 
-Check array dimensions, finite positive frequencies, timing, beam, observation, and label bounds. Establish the original product count from the raw FITS `NPOL` or verified calibrated-H5 `npol`:
+`check_products.py` covers array dimensions, the frequency axis, and label bounds. The original product count is the `npol` attribute of every cut and calibrated H5, printed by the cut and cal checks; read it there. It selects the scientific path:
 
 | Original products | Valid scientific path |
 |---|---|
 | `npol=2`, AA/BB | I, flux, fluence, width and DM. RM/polarization are `unavailable`. |
 | `npol=4`, supported four-product input | I/Q/U/V, including RM/polarization when effective data permit. |
-| Missing provenance in legacy H5 | Recover the original product count and supply it to the active consumer; the current legacy fallback is four products. |
+| No `npol` attribute | Detection, analysis, and the common-RM search stop on the file. Recover the product count from the raw FITS; adding the attribute is a metadata migration that needs explicit authorization. |
 
 Calibrated two-product files store four planes for compatibility: Q is the auto-power difference and U/V are placeholders. Use the I-only science path for these observations.
 
 Current detection, analysis, and common-RM consumers require the lowercase H5 attribute `npol`. Use files that satisfy the current data contract. Metadata migration is a separate, explicitly authorized operation; normal processing reads the required fields directly.
 
-## Calibration checks
-
-`scripts/check_products.py cal` verifies the datasets and attributes and prints the recorded `npol`, `dm`, `beam`, `ra`, `dec`, `down_time`, `down_freq`, `time_reso`, `noise_period_s`, `rfi_fft`, `cal_fits`, and `cal_npz`. Compare each with the requested beam, RA/DEC, calibration FITS, Tcal table, noise-diode period, RFI mode, and saved resolution, and compare the crop attributes with any requested cropping.
-
 ## Analysis gates and measurement scope
 
-Require accepted H5 labels, valid array/index alignment, at least one usable channel in each requested burst band, and enough finite off-pulse samples to estimate a positive noise variance. Current intensity measurements require at least two finite background samples and a finite burst profile throughout its accepted interval. Review the amount and quality of background as part of the scientific assessment; the numerical minimum only establishes computability.
+Analysis enforces its own gates. It stops on a missing or malformed label list and on label bounds outside the saved array. A region needs at least one usable channel in its burst band and enough finite off-pulse samples to estimate a positive noise variance; current intensity measurements require at least two finite background samples and a finite burst profile throughout the accepted interval. A region that fails a gate stays in the table with an invalid status, NaN measurements, and a specific reason. Review the amount and quality of background as part of the scientific assessment; the numerical minimum only establishes computability.
 
-When a gate fails, retain the region with invalid status, NaN measurements, and a specific reason. A missing label list requires recovery. An accepted empty list records a reviewed file with zero retained regions.
+A missing label list requires recovery. An accepted empty list records a reviewed file with zero retained regions.
 
 Four-product analysis recalculates RFI from all I/Q/U/V planes; two-product analysis uses I. Stored calibration channels, stored detection channels, recalculated channels, and robust local channel masks form the final union. The default applies channel masks only; `--rfi-pixel-mask` explicitly enables the additional time-frequency masks. Detection-stage RFI uses I/V for four products and I for two products.
 
@@ -167,7 +165,7 @@ Intensity properties use the complete accepted time interval and accepted valid 
 | `rm_status=boundary_peak` | A significant peak lies on the search boundary. Reassess the range before a detection claim. |
 | `rm_status=failed/invalid/unavailable` | Preserve the corresponding computational or input limitation. |
 
-Interpret individual-RM significance as peak contrast relative to the RM curve's robust scatter, with a current threshold of 5. The common-RM tool calibrates full-search false-alarm probabilities with off-pulse trials. Record `rm_search_min`, `rm_search_max`, `rm_grid_step`, `rm_grid_size`, `rm_rmsf_fwhm`, `rm_significance_threshold`, and the RM error/reason.
+Interpret individual-RM significance as peak contrast relative to the RM curve's robust scatter, with a current threshold of 5. The common-RM tool calibrates full-search false-alarm probabilities with off-pulse trials. The table holds `rm_search_min`, `rm_search_max`, `rm_grid_step`, `rm_grid_size`, `rm_rmsf_fwhm`, `rm_significance_threshold`, and the RM error and reason; quote them with a result.
 
 Interpret RM-corrected linear polarization and PA together with RM reliability. Base circular-polarization conclusions on the available Stokes products, calibration, selected time/frequency samples, S/N, and errors. The dashboard applies a reliable-RM condition to its combined polarization display; assess circular-polarization non-detection from its own measurement evidence.
 
