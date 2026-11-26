@@ -88,9 +88,9 @@ For TOAs obtained from search figures:
 5. For each accepted merge, write the midpoint to two decimals. Check the actual sample window around the rounded midpoint against every original signal, its visible width, and background margins. Use separate cuts or an accepted longer segment when coverage fails.
 6. Preserve the original-to-final mapping when rounded TOAs share a cut. Record merges and final distinct cut centers.
 
-Configure `DATA_PATH`, `SAVE_PATH`, `TOA_FILE`, `DM`, `SEGMENT_LENGTH`, `FRB_NAME`, `DATE`, `BEAM`, and worker count in `after/cut_burst_data.py`, then run its module or root launcher. A named configured remote script receives its supported inputs directly. An imported workflow can use `read_obs_info`, `calc_dispersion_shift`, `cut_one_burst`, and `save_obs_json(output_dir, observations, source_name, observation_date)`. Supply complete scan records and write each date summary after all its cut groups finish; include the matching calibration FITS in the output.
+Configure `DATA_PATH`, `SAVE_PATH`, `TOA_FILE`, `DM`, `SEGMENT_LENGTH`, `FRB_NAME`, `DATE`, `BEAM`, and worker count in `after/cut_burst_data.py`, then run its module or root launcher. A named configured remote script receives its supported inputs directly. An imported workflow can use `read_obs_info`, `calc_dispersion_shift`, `cut_one_burst`, and `write_obs_info_json(output_dir, observations, source_name, observation_date)`. Supply complete scan records and write each date summary after all its cut groups finish; include the matching calibration FITS in the output.
 
-Compare output counts with final distinct, in-range cut centers. Check shapes, DM, effective cut duration, timing metadata, `cut_signature`, and `obs_info.json`. Preserve negative `start_sample` and the `n#########` filename token. Inspect cuts around merged signals to verify coverage.
+Compare output counts with final distinct, in-range cut centers. Check shapes, DM, effective cut duration, timing metadata, and `obs_info.json`. Preserve negative `start_sample` and the `n#########` filename token. Inspect cuts around merged signals to verify coverage.
 
 ## 5. Calibrate
 
@@ -98,7 +98,7 @@ Use the README's direct or batch entry point with the selected beam, RA/DEC, cal
 
 Inspect the folded On/Off diagnostic where available. Four-product data provide the full diagnostic; two-product data use AA/BB and skip the cross-hand diagnostic. Choose `down_time=1` for raw-time peak-flux comparisons and sufficiently fine frequency channels for the requested individual or common RM range. Apply the detailed field, unit, and NPOL checks in the data-contract reference.
 
-Verify each successful cut has a current `*_cal.h5` and quicklook. Compare recorded calibration inputs, signature, resolution, cropping, and noise period with the requested settings. Mark the stage partial while requested products are missing or failed, and follow the recovery reference. After remote completion, transfer the requested calibrated products and run records to the agreed target.
+Verify each successful cut has a current `*_cal.h5` and quicklook. Compare the recorded calibration files, resolution, cropping, and noise period with the requested settings. Mark the stage partial while requested products are missing or failed, and follow the recovery reference. After remote completion, transfer the requested calibrated products and run records to the agreed target.
 
 ## 6. Detect and accept labels
 
@@ -114,7 +114,7 @@ Use the README analysis command with confirmed DM settings, RM settings appropri
 
 `--dm-range` is a half-range around each H5 cut DM. RM spacing is derived from effective lambda-squared coverage and RMSF width. Analysis target downsampling factors are relative to the raw input and must be integer multiples of the saved factors. Check that the resulting arrays preserve each accepted region and the required RM resolution.
 
-Verify `burst_results.csv` against `analysis_manifest.json`: completion state, CSV hash, current inputs and parameters, accepted regions, intentional empty files, row counts, and measurement-state counts. Inspect diagnostics for valid measurements and reported failures. An all-empty accepted label set produces a header-only CSV and `status="no_bursts"`; record it as a completed candidate-review result.
+Verify `burst_results.csv` against `analysis_manifest.json`: completion state, current inputs and parameters, accepted regions, intentional empty files, row counts, and measurement-state counts. Inspect diagnostics for valid measurements and reported failures. An all-empty accepted label set produces a header-only CSV and `status="no_bursts"`; record it as a completed candidate-review result.
 
 For a requested common-RM search, follow the common-RM reference and run `after.burst_sync_rm` directly from labeled H5. That mode takes its measurement input from H5 labels and calibrated data.
 

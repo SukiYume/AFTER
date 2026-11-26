@@ -87,9 +87,6 @@ python -c "from after import DEFAULT_GAIN_CSV, DEFAULT_CAL_NPZ, DEFAULT_DETECTOR
 python -m compileall -q after batch_processing calibration.py cut_burst_data.py
 python -c "from calibration import process_one_burst; from cut_burst_data import cut_one_burst; print('compatibility imports OK')"
 python batch_processing/batch_cut_burst_data.py --help
-python batch_processing/batch_cut_selected_long_period.py --help
-python batch_processing/cut_burst_fits.py --help
-python batch_processing/fits_to_h5.py --help
 python batch_processing/batch_calibration.py --help
 python -m after.burst_detect --help
 python -m after.burst_analysis --help
@@ -168,7 +165,7 @@ base project name date beam dm time
 
 Each row resolves raw data under `/<base>/<project>/<name>/<date>/`. `time` is the confirmed TOA in seconds from the observation start, with the highest frequency as the dedispersion reference. See the [batch input table](batch_processing/README.md#input-table) for column definitions.
 
-login01 keeps consolidated per-source inputs in `/path/to/workspace/`. Named extension columns preserve the raw scan, per-row cut length, exact sample window, and output date. The companion calibration table supports date-dependent DM, coordinates, and saved time resolution.
+Named extension columns preserve the raw scan, per-row cut length, exact sample window, and output date. The companion calibration table supports date-dependent DM, coordinates, and saved time resolution.
 
 ```bash
 python batch_processing/batch_cut_burst_data.py \
@@ -183,7 +180,7 @@ This creates `<output-root>/<date>/` with cut H5, the first matching beam FITS f
 
 The agent workflow records cut TOAs to two decimal places and preserves their original candidate/figure mapping. Close-candidate review uses `T_merge = 0.90 * segment_length * TBIN`: `4096` samples at `49.152 us` give a `201.33 ms` cut and an approximately `0.18 s` merge threshold. Recompute the threshold for your resolution and cut length, then check that the rounded midpoint preserves signal and background coverage.
 
-Alternative cutting inputs are documented in the batch guide: [per-event window lengths](batch_processing/README.md#2-cut-candidates-with-per-row-window-lengths) and [legacy burst FITS reconstruction or conversion](batch_processing/README.md#3-rebuild-or-convert-legacy-burst-fits).
+The [batch guide](batch_processing/README.md#1-cut-a-standard-event-catalog) covers the extended columns, such as per-row window lengths, the rerun rule, and catalogs that hold several sources.
 
 ### 2. Calibrate
 
@@ -205,7 +202,7 @@ python batch_processing/batch_calibration.py \
   --workers 8
 ```
 
-Outputs are written below `<cal-root>/<FRB>/<date>/`. Each beam requires a matching `Mxx..._0001.fits` in the input date directory. The [batch calibration guide](batch_processing/README.md#4-batch-flux-and-polarization-calibration) describes same-day fallback and resolution controls. The defaults choose resolution for visual review; `--down-time 1` preserves raw time resolution, and `--down-freq 1` preserves raw frequency channels. FFT RFI detection is enabled by default; `--no-rfi-fft` selects entropy mode.
+Outputs are written below `<cal-root>/<FRB>/<date>/`. Each beam requires a matching `Mxx..._0001.fits` in the input date directory. The [batch calibration guide](batch_processing/README.md#2-batch-flux-and-polarization-calibration) describes same-day fallback and resolution controls. The defaults choose resolution for visual review; `--down-time 1` preserves raw time resolution, and `--down-freq 1` preserves raw frequency channels. FFT RFI detection is enabled by default; `--no-rfi-fft` selects entropy mode.
 
 For a single observation, edit `BURST_DIR`, `OUTPUT_DIR`, RA/DEC, `NOISE_PERIOD_S`, resolution, and worker settings in `after/calibration.py`, then run `python calibration.py`.
 
@@ -289,7 +286,7 @@ The [common-RM contract](#common-rm-measurements) defines the two statistics, sa
 data: (nsamp, npol, nchan)
 freq: (nchan,), MHz
 attrs: start_sample, file_mjd, toa_sec, time_reso, npol, nchan,
-       segment_length, obs_start_mjd, beam, dm, cut_signature
+       segment_length, obs_start_mjd, beam, dm
 ```
 
 For a cut extending before the observation start, `start_sample` remains negative and the filename uses `n` plus its nine-digit absolute value, for example `n000000002`.
@@ -298,7 +295,7 @@ For a cut extending before the observation start, `start_sample` remains negativ
 
 Each date directory's `obs_info.json` has six top-level fields: `source_name`, `observation_date`, `obs_start_mjd`, `obs_duration_sec`, `observations`, and `bursts`.
 
-`observations` stores each scan's beam, raw start, exposure and estimation method, raw file location, and first/last sample counts. `raw_data_quality` carries scan quality notes. Exposure uses the selected FITS sample counts, assumes equal intermediate file lengths, and uses the actual last-file length. The top-level `obs_duration_sec` measures the union of scan intervals, counting simultaneous beams once.
+`observations` stores each scan's beam, raw start, exposure and estimation method, raw file location, and first/last sample counts. Exposure uses the selected FITS sample counts, assumes equal intermediate file lengths, and uses the actual last-file length. The top-level `obs_duration_sec` measures the union of scan intervals, counting simultaneous beams once.
 
 Each `bursts` entry contains only `file` and `toa_sec`, measured from the top-level `obs_start_mjd`. Each cut's beam, DM, shape, and resolution remain in its H5. `write_obs_info_json(output_dir, observations, source_name, observation_date)` generates a fresh JSON from the caller's complete scan records and current H5 files. Batch processing writes each date summary after all groups finish.
 
@@ -315,14 +312,14 @@ attrs: file_mjd, obs_start_mjd, start_sample, toa_sec,
        time_reso_raw, time_reso, down_time, down_freq,
        plot_down_time, plot_down_freq, nchan_raw, nsamp_raw, nchan, nsamp,
        dm, beam, npol, ra, dec, rfi_fraction,
-       calibration_signature, calibration_inputs
+       rfi_fft, cal_fits, cal_npz, noise_period_s
 ```
 
-Calibration input files, the noise-diode period, and processing settings are recorded together in `calibration_inputs`. Cropping modes also record their source coordinates and crop positions. Readers directly use the H5 attributes required by the current format.
+`cal_fits` and `cal_npz` record the calibration FITS and Tcal table that were used, `noise_period_s` the nominal noise-diode period, and `rfi_fft` the RFI method. Cropping modes also record their source coordinates and crop positions. Readers directly use the H5 attributes required by the current format.
 
 The dataset stores four planes, and `npol` records the number of original observation products. For `npol=2`, Stokes I is the valid science product; the Q plane stores the two-auto-power difference and U/V are zero placeholders. RM and polarization measurements require `npol=4`, for which all I/Q/U/V planes participate in analysis.
 
-Calibration reuse checks `calibration_signature`, which covers source-H5 content, coordinates and beam, folded-noise and Tcal values, calibration assets, resolution, cropping, RFI, and source code. Changed inputs or settings regenerate the calibrated H5 and clear previous labels. Repeat detection, review, and analysis for the regenerated product.
+On a rerun, an existing `*_cal.h5` is kept and skipped. `--overwrite` in batch calibration, or `OVERWRITE = True` in the single-observation settings, recalibrates it. The regenerated file carries no labels, so repeat detection, review, and analysis for it. Use a separate output directory to compare calibration settings.
 
 ### Detection records
 
@@ -342,7 +339,7 @@ Detection also writes `detections.json`, keyed by paths relative to `--cal-dir`,
 
 Automatic and semi-automatic modes infer once from calibrated Stokes I. Confidence filtering is followed by `--max-horizontal-aspect` filtering (default `3`); positive-area overlaps are reduced to the largest region. After confirmation, non-burst samples define the Stokes-I/V RFI union for four-product input or the Stokes-I mask for two-product input. Detection saves these as `burst_rfi_*` and produces the final masked residual plot.
 
-Resume requires a matching H5 content hash, detector configuration, labels, RFI shapes, and review plot. Changed H5 or model settings and legacy records without version information trigger reprocessing.
+Resume follows `detections.json`: a file whose relative path already has an entry is skipped, and an empty burst list counts as reviewed. To process a file again, for example to correct its labels or after its calibrated H5 was regenerated, delete its key and rerun.
 
 ### Analysis CSV
 
@@ -363,7 +360,7 @@ Analysis estimates a background that varies over time separately for each Stokes
 
 Analysis uses all I/Q/U/V planes for four-product RFI and I for two-product RFI. Stored and recalculated channel flags plus robust local channel flags form the default channel-only mask; `--rfi-pixel-mask` adds a pixel mask. Flux and fluence use the complete accepted time interval and valid burst band. Individual RM and polarization use strong Stokes-I samples and any requested narrower RM frequency range.
 
-`analysis_manifest.json` records input hashes, parameters, source digest, counts, and result states. Starting analysis invalidates the previous CSV in that output directory. Accepted empty lists in every H5 produce a header-only CSV and `status="no_bursts"`; missing labels produce a failed run. The dashboard verifies the current manifest and CSV identity, and shows explicit summaries for zero results or invalid measurements.
+`analysis_manifest.json` records the run status, parameters, analyzed files, counts, and result states. Starting analysis invalidates the previous CSV in that output directory. Accepted empty lists in every H5 produce a header-only CSV and `status="no_bursts"`; missing labels produce a failed run. The dashboard checks the manifest status and shows explicit summaries for zero results or invalid measurements.
 
 ### Common-RM measurements
 
@@ -379,7 +376,7 @@ Stokes-I samples above the absolute `--min-time-snr` floor are ranked across all
 |---|---|
 | [`after/`](after/) | Cutting, calibration, detection, measurement, and dashboard modules, run as `python -m after.<module>`. |
 | [`cut_burst_data.py`](cut_burst_data.py), [`calibration.py`](calibration.py) | Direct launchers; single-observation settings live in the matching `after/` modules. |
-| [`batch_processing/`](batch_processing/README.md) | Five batch entry points, input schemas, output layouts, and rerun options. |
+| [`batch_processing/`](batch_processing/README.md) | Batch cutting and calibration entry points, input schemas, output layouts, and rerun options. |
 | [`models/`](models/), [`gain_para.csv`](gain_para.csv), [`highcal_20201014_psr_tny.npz`](highcal_20201014_psr_tny.npz) | Detector checkpoint, FAST beam gain parameters, and noise-calibration reference. |
 | [`training/`](training/README.md) | Detector training, validation, and preview. |
 | [`skills/fast-frb-observation-processing/`](skills/fast-frb-observation-processing/) | Agent operating protocol and reference documents. |
@@ -391,12 +388,12 @@ Stokes-I samples above the absolute `--min-time-snr` floor are ranked across all
 
 AFTER includes the default burst detector at `models/best_model_yolo11n_ema.pth`. Select another compatible checkpoint with `--model-path` when comparing or updating detectors. The matching training and validation workflow is documented in [`training/README.md`](training/README.md). Local datasets and data-preparation helpers stay under the ignored `training/data/` directory.
 
-Bundled binary assets are identified by content hash:
+Bundled binary assets:
 
-| Artifact | Verified contents and provenance | SHA-256 |
-|---|---|---|
-| `models/best_model_yolo11n_ema.pth` | YOLO11n-compatible `OrderedDict` state dict with 499 entries; the hash identifies the exact checkpoint. | `9BEEF810651B7B4B793A0DD85DFBB0E0959406BAE4B8D322313C841791E830FA` |
-| `highcal_20201014_psr_tny.npz` | 19-beam calibration table with `freq (4096,) float32` and `tcal (4096, 2, 19) float64`. | `4FC36ACC2E639962B2A10C7F81803FA88C93F4F85B33D07D657ABC40CD410F66` |
+| Artifact | Contents |
+|---|---|
+| `models/best_model_yolo11n_ema.pth` | YOLO11n-compatible `OrderedDict` state dict with 499 entries. |
+| `highcal_20201014_psr_tny.npz` | 19-beam calibration table with `freq (4096,) float32` and `tcal (4096, 2, 19) float64`. |
 
 ## License
 

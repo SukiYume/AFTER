@@ -30,9 +30,9 @@ Record and compare the requested beam, RA/DEC, calibration FITS, NPZ, gain table
 
 Calibration defaults `down_time=None` and `down_freq=None` select plot-friendly saved resolution. Resolve the actual factors from the input resolution and requested measurement before accepting those defaults.
 
-Verify `data`, `freq`, `rfi_mask`, `rfi_channel`, `gain`, and `gain_err`. Check `time_reso_raw`, `time_reso`, `down_time`, `down_freq`, `nchan_raw`, `nchan`, `npol`, `dm`, `beam`, `ra`, and `dec` against the run settings. Read calibration files and `noise_period_s` from `calibration_inputs`.
+Verify `data`, `freq`, `rfi_mask`, `rfi_channel`, `gain`, and `gain_err`. Check `time_reso_raw`, `time_reso`, `down_time`, `down_freq`, `nchan_raw`, `nchan`, `npol`, `dm`, `beam`, `ra`, and `dec` against the run settings. Read the calibration files from `cal_fits` and `cal_npz`, the period from `noise_period_s`, and the RFI method from `rfi_fft`.
 
-Check `calibration_signature` and `calibration_inputs` for source-H5 content, coordinates/beam, folded calibration and Tcal arrays, calibration assets, resolution/crops, RFI, and processing source. Use the rerun reference to decide which products remain reusable.
+Calibration keeps an existing `*_cal.h5` as it is and does not compare it with the current inputs or settings. Use the rerun reference to decide which products need recalibration.
 
 ## Analysis gates and measurement scope
 
@@ -69,10 +69,10 @@ Interpret RM-corrected linear polarization and PA together with RM reliability. 
 
 ## Run completion
 
-`analysis_manifest.json` records current inputs and hashes, parameters, source digest, file/region counts, row counts, result-state counts, and CSV hash.
+`analysis_manifest.json` records the run status, parameters, analyzed files, file/region counts, row counts, and result-state counts.
 
 - `completed`: processing completed; inspect the per-measurement statuses, including any failed or invalid rows.
 - `no_bursts`: every supplied H5 has an accepted empty label list. The current CSV contains headers and zero data rows.
 - `running` or `failed`: retain that execution state and its reason. Resolve the incomplete run before interpreting or summarizing scientific measurements.
 
-The CSV is invalidated when a new analysis run begins. Zero results write a fresh header-only table. The dashboard checks the manifest state and CSV hash when this current-format manifest accompanies `burst_results.csv`.
+The CSV is invalidated when a new analysis run begins. Zero results write a fresh header-only table. The dashboard checks the manifest state when a manifest accompanies `burst_results.csv`.

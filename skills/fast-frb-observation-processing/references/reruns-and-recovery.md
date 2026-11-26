@@ -15,17 +15,17 @@ Identify the requested run and resolve its absolute output paths before overwrit
 | Analysis DM/RM bounds, time/frequency selection or resolution | Run analysis in the chosen directory and rebuild its summary. |
 | Dashboard presentation | Validate current results and regenerate the dashboard. |
 
-Current cut reuse checks its input/parameter/source signature. Raw FITS identity includes resolved file names, sizes and modification times; preserve source immutability when using that lightweight identity. Source H5, model, and analysis CSV records also use content hashes. Calibration signatures include the actual folded-noise and selected Tcal arrays, so repeated burst calibration can verify calibration content without repeatedly hashing multi-GB FITS.
+Cutting and calibration skip a product whose output file already exists and do not compare it with the current inputs or settings. After a change listed in the table, rerun the affected stage with `--overwrite` or in a separate output directory.
 
-Recalibration clears previous labels when it regenerates calibrated H5. Detection reuse requires the H5 content hash, label list, RFI shapes, model/configuration identity, record version, and review plot to match. Running detection with changed inputs/settings or incomplete legacy records initiates reprocessing. Preserve reviewed products in a separate run for a new model/configuration comparison.
+Recalibration clears previous labels when it regenerates calibrated H5. Detection skips every file whose relative-path key is already in `detections.json`, regardless of model, settings, or code changes; files without a key are processed. After recalibration, remove the affected keys or use a new detection output directory so that detection processes the regenerated files. Preserve reviewed products in a separate run for a new model/configuration comparison.
 
 Start analysis with current-format H5 files after validating labels, original NPOL, saved resolution, and data contracts. Keep any explicitly requested metadata migration separate from ordinary processing.
 
-For a subset of cut files, use signature-based per-file regeneration or a separate output directory. The standard and long-period batch cutters' `--overwrite` option clears every matching source/date/beam H5 before rebuilding selected rows; that scope can include cuts outside the requested TOAs. Verify the complete clearing scope before invoking it.
+For a subset of cut files, delete those H5 files and rerun, or use a separate output directory. The batch cutter's `--overwrite` option clears every matching source/date/beam H5 before rebuilding selected rows; that scope can include cuts outside the requested TOAs. Verify the complete clearing scope before invoking it.
 
 ## Targeted label correction
 
-For a subset of incorrect auto labels, remove only their relative-path keys from `detections.json`. Run semi-auto with the same `--cal-dir`, `--output-dir`, checkpoint/model, confidence, and RFI settings. Matching current records resume; removed or invalid entries receive review. Manual mode can use a dedicated output directory.
+For a subset of incorrect auto labels, remove only their relative-path keys from `detections.json`. Run semi-auto with the same `--cal-dir`, `--output-dir`, checkpoint/model, confidence, and RFI settings. Existing entries are skipped; removed entries receive review. Manual mode can use a dedicated output directory.
 
 In the UI, Enter accepts, left-drag draws, right-click undoes the latest manual box, and `x` accepts an intentionally empty list. `q` or Esc saves completed progress and leaves the current file pending.
 
@@ -42,6 +42,6 @@ After review, verify `attrs["bursts"]`, index bounds, `burst_rfi_mask`, `burst_r
 - **Missing H5 label attribute:** recover the intended accepted labels or run detection/review, then verify the recovered product.
 - **RM boundary peak:** verify frequency resolution and then use a justified expanded range in a separate analysis directory.
 - **Single-burst rerun:** use an isolated cal-dir copy/view containing the selected H5 and a separate analysis directory; record its source product.
-- **Analysis failure:** inspect `analysis_manifest.json` and the recorded error. The dashboard requires a successful current analysis state and matching CSV.
+- **Analysis failure:** inspect `analysis_manifest.json` and the recorded error. The dashboard requires a successful analysis state.
 
 Update `processing_run.json` with the failed or completed stage, exact commands, current output paths, scientific state, and remaining review action.

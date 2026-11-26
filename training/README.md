@@ -24,9 +24,9 @@ python -m pip install -r requirements-training.txt
 
 ## Production checkpoint
 
-The bundled checkpoint is [`../models/best_model_yolo11n_ema.pth`](../models/best_model_yolo11n_ema.pth). Its verified SHA-256 is maintained in the [main README](../README.md#models-and-outputs), with an inference example under [detection and review](../README.md#3-detect-and-review-burst-regions).
+The bundled checkpoint is [`../models/best_model_yolo11n_ema.pth`](../models/best_model_yolo11n_ema.pth). The [main README](../README.md#models-and-outputs) describes its contents, and [detection and review](../README.md#3-detect-and-review-burst-regions) shows an inference example.
 
-The tracked `logs/logs_yolo11n_multi_hard/logs_yolo11n.json` records a historical run with a frame-level validation split. Current training groups samples by `original_date`; compare checkpoints on a common date-grouped validation set and held-out observations.
+Training groups samples by `original_date`; compare checkpoints on a common date-grouped validation set and held-out observations.
 
 ## Data contract
 
@@ -76,4 +76,4 @@ python training/yolo_infer.py yolo11n \
   --end 30
 ```
 
-Select a production candidate using the current validation split, held-out observation checks, and end-to-end detection behavior. Copy the chosen EMA checkpoint to `models/best_model_yolo11n_ema.pth`, then update its hash in both main READMEs and rerun the repository validation commands.
+Select a production candidate using the current validation split, held-out observation checks, and end-to-end detection behavior. Copy the chosen EMA checkpoint to `models/best_model_yolo11n_ema.pth`, then rerun the repository validation commands.

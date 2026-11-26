@@ -87,9 +87,6 @@ python -c "from after import DEFAULT_GAIN_CSV, DEFAULT_CAL_NPZ, DEFAULT_DETECTOR
 python -m compileall -q after batch_processing calibration.py cut_burst_data.py
 python -c "from calibration import process_one_burst; from cut_burst_data import cut_one_burst; print('compatibility imports OK')"
 python batch_processing/batch_cut_burst_data.py --help
-python batch_processing/batch_cut_selected_long_period.py --help
-python batch_processing/cut_burst_fits.py --help
-python batch_processing/fits_to_h5.py --help
 python batch_processing/batch_calibration.py --help
 python -m after.burst_detect --help
 python -m after.burst_analysis --help
@@ -168,7 +165,7 @@ base project name date beam dm time
 
 每行对应的原始数据目录为 `/<base>/<project>/<name>/<date>/`。`time` 是相对观测起点的已确认 TOA 秒数，消色散参考频率为所用频率轴的最高频率。完整列定义见[批处理输入表](batch_processing/README.zh-CN.md#输入表)。
 
-login01 在 `/path/to/workspace/` 保存完整的逐源输入表。扩展列保留原始场次、逐行裁切长度、精确采样窗口和输出日期。配套定标表支持按时期记录 DM、坐标和保存后的时间分辨率。
+扩展列保留原始场次、逐行裁切长度、精确采样窗口和输出日期。配套定标表支持按时期记录 DM、坐标和保存后的时间分辨率。
 
 ```bash
 python batch_processing/batch_cut_burst_data.py \
@@ -183,7 +180,7 @@ python batch_processing/batch_cut_burst_data.py \
 
 Agent 流程的切片 TOA 保留两位小数，并保存原始候选图到最终切片的对应关系。近邻复核阈值为 `T_merge = 0.90 * segment_length * TBIN`：`49.152 us` 下的 `4096` 点对应 `201.33 ms` 切片和约 `0.18 s` 阈值。按实际采样间隔和切片长度重算阈值，并检查舍入后的中点能否保留信号与背景覆盖。
 
-其他裁切入口见批处理文档：[逐事件窗口长度](batch_processing/README.zh-CN.md#2-裁切逐事件长窗口)、[旧版 burst FITS 重建或转换](batch_processing/README.zh-CN.md#3-重建或转换旧版-burst-fits)。
+扩展列（逐行窗口长度等）、重跑规则和一张表含多个源时的用法见[批处理文档](batch_processing/README.zh-CN.md#1-从标准事件表批量裁切)。
 
 ### 2. 定标
 
@@ -205,7 +202,7 @@ python batch_processing/batch_calibration.py \
   --workers 8
 ```
 
-输出位于 `<cal-root>/<FRB>/<date>/`。每个 beam 都需要输入日期目录中匹配的 `Mxx..._0001.fits`。[批量定标文档](batch_processing/README.zh-CN.md#4-批量流量与偏振定标)说明了同日回退和分辨率控制。默认分辨率适合目视检查；`--down-time 1` 保留原始时间分辨率，`--down-freq 1` 保留原始频率通道。批处理默认启用 FFT RFI，`--no-rfi-fft` 选择熵方法。
+输出位于 `<cal-root>/<FRB>/<date>/`。每个 beam 都需要输入日期目录中匹配的 `Mxx..._0001.fits`。[批量定标文档](batch_processing/README.zh-CN.md#2-批量流量与偏振定标)说明了同日回退和分辨率控制。默认分辨率适合目视检查；`--down-time 1` 保留原始时间分辨率，`--down-freq 1` 保留原始频率通道。批处理默认启用 FFT RFI，`--no-rfi-fft` 选择熵方法。
 
 处理单次观测时，编辑 `after/calibration.py` 中的 `BURST_DIR`、`OUTPUT_DIR`、RA/DEC、`NOISE_PERIOD_S`、分辨率和进程数，再运行 `python calibration.py`。
 
@@ -289,7 +286,7 @@ python -m after.burst_sync_rm \
 data: (nsamp, npol, nchan)
 freq: (nchan,), MHz
 attrs: start_sample, file_mjd, toa_sec, time_reso, npol, nchan,
-       segment_length, obs_start_mjd, beam, dm, cut_signature
+       segment_length, obs_start_mjd, beam, dm
 ```
 
 切片延伸到观测起点之前时，`start_sample` 保留负值；文件名使用 `n` 加九位绝对值，例如 `n000000002`。
@@ -298,7 +295,7 @@ attrs: start_sample, file_mjd, toa_sec, time_reso, npol, nchan,
 
 每个日期目录的 `obs_info.json` 固定包含 `source_name`、`observation_date`、`obs_start_mjd`、`obs_duration_sec`、`observations` 和 `bursts` 六个顶层字段。
 
-`observations` 保存逐场次的波束、原始起点、曝光时长及估算方法、原始文件位置和首尾采样数。`raw_data_quality` 保存场次的数据质量说明。曝光由所选 FITS 的采样数估算，中间文件按首文件长度计算，末文件使用实际长度。顶层 `obs_duration_sec` 计算各场次时间区间的并集，同时观测的多个波束计时一次。
+`observations` 保存逐场次的波束、原始起点、曝光时长及估算方法、原始文件位置和首尾采样数。曝光由所选 FITS 的采样数估算，中间文件按首文件长度计算，末文件使用实际长度。顶层 `obs_duration_sec` 计算各场次时间区间的并集，同时观测的多个波束计时一次。
 
 `bursts` 每条仅包含 `file` 和相对顶层 `obs_start_mjd` 的 `toa_sec`。每个切片的 beam、DM、形状和分辨率保存在 H5 中。`write_obs_info_json(output_dir, observations, source_name, observation_date)` 使用调用者提供的完整场次记录和当前 H5 生成新 JSON。批处理在全部分组完成后统一写入各日期的摘要。
 
@@ -315,14 +312,14 @@ attrs: file_mjd, obs_start_mjd, start_sample, toa_sec,
        time_reso_raw, time_reso, down_time, down_freq,
        plot_down_time, plot_down_freq, nchan_raw, nsamp_raw, nchan, nsamp,
        dm, beam, npol, ra, dec, rfi_fraction,
-       calibration_signature, calibration_inputs
+       rfi_fft, cal_fits, cal_npz, noise_period_s
 ```
 
-定标输入文件、噪声管周期和处理配置统一记录在 `calibration_inputs` 中。裁剪模式保存相应的源坐标和裁剪位置。读取程序直接使用当前格式规定的 H5 属性。
+`cal_fits` 和 `cal_npz` 记录实际使用的定标 FITS 和 Tcal 表，`noise_period_s` 记录噪声管的名义周期，`rfi_fft` 记录 RFI 方法。裁剪模式保存相应的源坐标和裁剪位置。读取程序直接使用当前格式规定的 H5 属性。
 
 数据集保存四个平面，`npol` 记录原始观测产品数。`npol=2` 时，Stokes I 是有效科学产品，Q 平面保存两路功率差，U/V 为零值占位。RM 和偏振测量要求 `npol=4`，此时 I/Q/U/V 均参与分析。
 
-定标复用核对 `calibration_signature`，覆盖源 H5 内容、坐标和波束、折叠噪声与 Tcal 数值、定标资源、分辨率、裁剪、RFI 和源码。输入或参数变化会重新生成定标 H5，并清空原标注。新产品随后重新检测、复核和分析。
+重跑时，已有的 `*_cal.h5` 保持原样并跳过。批量定标加 `--overwrite`，或在单次观测的配置里把 `OVERWRITE` 设为 `True`，会重新定标。新生成的文件里没有标注，随后重新检测、复核和分析。比较不同的定标设置时使用独立的输出目录。
 
 ### 检测记录
 
@@ -342,7 +339,7 @@ H5 `attrs["bursts"]` 保存已接受区域的 JSON 列表，每个区域对象�
 
 自动和半自动模式使用定标后的 Stokes I 推理一次。置信度过滤后，`--max-horizontal-aspect` 移除过宽的横向框，默认阈值为 `3`；正面积重叠的多个框保留面积最大的区域。确认标注后，非 burst 样本用于重算四路输入的 Stokes-I/V RFI 并集或两路输入的 Stokes-I 掩码。检测阶段将结果写入 `burst_rfi_*`，并生成最终的掩码残差图。
 
-续跑要求 H5 内容摘要、检测配置、标注、RFI 维度和复核图全部匹配。H5 或模型设置变化、旧记录缺少版本信息时，文件会重新处理。
+续跑以 `detections.json` 为准：相对路径已有记录的文件直接跳过，空的 burst 列表也算复核过。要重新处理某个文件（例如修正标注，或它的定标 H5 重新生成之后），删掉它的键后重跑。
 
 ### 分析 CSV
 
@@ -363,7 +360,7 @@ rm_search_min, rm_search_max, rm_significance_threshold
 
 分析阶段对四路输入使用 I/Q/U/V 检查 RFI，两路输入使用 I。已有、重算和局部鲁棒统计得到的坏通道取并集，形成默认的通道级掩码；`--rfi-pixel-mask` 增加逐像素掩码。流量和 fluence 使用完整接受时间窗与有效 burst 频带。单 burst RM 和偏振使用 Stokes-I 强时间样本，并可进一步限制 RM 频率范围。
 
-`analysis_manifest.json` 记录输入摘要、参数、源码摘要、数量和结果状态。新一轮分析启动时，该输出目录的旧 CSV 失效。所有 H5 都已接受空标注时，输出只有表头的 CSV，清单状态为 `no_bursts`；缺少标注时记录运行失败。面板核对当前清单与 CSV 摘要，并为零结果或无效测量显示明确摘要。
+`analysis_manifest.json` 记录运行状态、参数、分析过的文件、数量和结果状态。新一轮分析启动时，该输出目录的旧 CSV 失效。所有 H5 都已接受空标注时，输出只有表头的 CSV，清单状态为 `no_bursts`；缺少标注时记录运行失败。面板检查清单的状态，并为零结果或无效测量显示明确摘要。
 
 ### 共同 RM 测量
 
@@ -379,7 +376,7 @@ rm_search_min, rm_search_max, rm_significance_threshold
 |---|---|
 | [`after/`](after/) | 裁切、定标、检测、测量和面板模块，通过 `python -m after.<模块>` 运行。 |
 | [`cut_burst_data.py`](cut_burst_data.py)、[`calibration.py`](calibration.py) | 直接启动入口，单观测配置保存在对应的 `after/` 模块中。 |
-| [`batch_processing/`](batch_processing/README.zh-CN.md) | 五个批处理入口，以及输入表、输出布局和重跑参数。 |
+| [`batch_processing/`](batch_processing/README.zh-CN.md) | 批量裁切和批量定标入口，以及输入表、输出布局和重跑参数。 |
 | [`models/`](models/)、[`gain_para.csv`](gain_para.csv)、[`highcal_20201014_psr_tny.npz`](highcal_20201014_psr_tny.npz) | 检测模型、FAST beam gain 参数和噪声管定标参考。 |
 | [`training/`](training/README.zh-CN.md) | 检测模型训练、验证和预览。 |
 | [`skills/fast-frb-observation-processing/`](skills/fast-frb-observation-processing/) | Agent 操作协议与参考文档。 |
@@ -391,12 +388,12 @@ rm_search_min, rm_search_max, rm_significance_threshold
 
 AFTER 默认使用 `models/best_model_yolo11n_ema.pth` 进行 burst 检测。比较或更新 detector 时，可以通过 `--model-path` 指定其他兼容 checkpoint。对应的训练和验证流程见 [`training/README.zh-CN.md`](training/README.zh-CN.md)。本地训练数据和数据准备辅助文件统一放在被忽略的 `training/data/` 中。
 
-仓库内二进制资产使用内容哈希标识：
+仓库内的二进制资产：
 
-| 资产 | 已核验内容与来源 | SHA-256 |
-|---|---|---|
-| `models/best_model_yolo11n_ema.pth` | 与 YOLO11n 兼容、含 499 项的 `OrderedDict` state dict；哈希标识准确 checkpoint。 | `9BEEF810651B7B4B793A0DD85DFBB0E0959406BAE4B8D322313C841791E830FA` |
-| `highcal_20201014_psr_tny.npz` | 19 beam 定标表，包含 `freq (4096,) float32` 和 `tcal (4096, 2, 19) float64`。 | `4FC36ACC2E639962B2A10C7F81803FA88C93F4F85B33D07D657ABC40CD410F66` |
+| 资产 | 内容 |
+|---|---|
+| `models/best_model_yolo11n_ema.pth` | 与 YOLO11n 兼容、含 499 项的 `OrderedDict` state dict。 |
+| `highcal_20201014_psr_tny.npz` | 19 beam 定标表，包含 `freq (4096,) float32` 和 `tcal (4096, 2, 19) float64`。 |
 
 ## 许可
 
