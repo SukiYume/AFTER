@@ -28,7 +28,7 @@ A header line starting with `base project name date beam dm time`, plain or comm
 | `output_date` | Output date directory, `YYYYMMDD` or `YYYYMMDD_N`; defaults to `date`. |
 | `raw_prefix` | File-name part before `_<index>.fits`. It selects one scan when a directory holds several and requires a continuous index sequence. |
 | `raw_first_index`, `raw_last_index` | Bounds on the FITS index within the scan. |
-| `start_sample` | Exact start sample of the cut window. Use it for the two adjacent cuts of a split group (`toa_plan.py --split` gives the values), or to keep an established window when the TOA was rounded to two decimals; the TOA must lie inside the window. |
+| `start_sample` | Exact start sample of the cut window, for a cut that is not centered on its TOA, such as two close signals placed in adjacent cuts or an established window kept for a rounded TOA; the TOA must lie inside the window. |
 | `raw_start_mjd` | Expected start MJD of the scan. The run stops when the selected files start more than 1 ms away from it. |
 | `output_start_mjd` | Shared time origin for scans merged into one output date. File names and `start_sample` count from this origin; `file_mjd` keeps the physical sample time. |
 | `raw_access` | Account that can read the raw data; it appears only in the error for a missing raw directory. |

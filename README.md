@@ -176,7 +176,7 @@ python batch_processing/batch_cut_burst_data.py \
 
 This creates `<output-root>/<date>/` with cut H5, the first matching beam FITS for calibration, and `obs_info.json`. The batch default is `65536` samples. For a single observation, edit the configuration block at the bottom of `after/cut_burst_data.py`, whose default cut length is `4096`, then run `python cut_burst_data.py`.
 
-The standard procedure records cut TOAs to two decimal places and keeps the mapping from each original candidate or figure to its cut. TOAs within `0.01 s` of each other count as one signal. Signals closer than `T_merge = 0.90 * segment_length * TBIN` are cut together by default: `4096` samples at `49.152 us` give a `201.33 ms` cut and an approximately `0.18 s` threshold. Check on the signals that the window holds each of them completely. When it holds one signal and only part of another, split the group into two adjacent cuts that do not overlap, using `start_sample`.
+For search figures whose names end in `-<seconds>.jpg`, `skills/fast-frb-observation-processing/scripts/collect_toas.py <figure directory> <toa-list> --tbin <TBIN> --segment-length <samples>` writes the TOA list, one line per figure with the figure name after the TOA. It also lists adjacent TOAs closer than one cut window, `segment_length * TBIN` (`201.33 ms` for `4096` samples at `49.152 us`). Cuts centered on such a pair overlap, so the same burst can appear in two files; edit those lines before cutting, for example by cutting both signals around one TOA or by placing their cuts with `start_sample`.
 
 ### 2. Calibrate
 
@@ -296,7 +296,7 @@ This section gives the details behind quick-start steps 1 and 2: the event table
 
 The header names any additional columns after the first seven: `segment_length`, `output_date`, `raw_prefix`, `raw_first_index`, `raw_last_index`, `start_sample`, `raw_start_mjd`, `output_start_mjd`, and `raw_access`. A per-row `segment_length` takes priority over the CLI default. `output_date` supports `YYYYMMDD` and `YYYYMMDD_N`. `raw_prefix` selects one scan, and the index bounds select a continuous numeric FITS sequence. Plain, `.xz`, `.gz`, and `.bz2` FITS are supported; a plain copy takes priority when both forms exist. The copied calibration `_0001.fits` is decompressed.
 
-`start_sample` sets the exact window start. It places the two adjacent cuts of a split group, and it preserves an established window when a displayed TOA has been rounded. The TOA must lie inside this window. `raw_start_mjd` checks the selected scan start within 1 ms. `raw_access` records verified read access for the processing operator. Additional provenance columns are retained in the table and ignored by the cutter.
+`start_sample` sets the exact window start for a cut that is not centered on its TOA, such as two close signals placed in adjacent cuts or an established window kept for a rounded TOA. The TOA must lie inside this window. `raw_start_mjd` checks the selected scan start within 1 ms. `raw_access` records verified read access for the processing operator. Additional provenance columns are retained in the table and ignored by the cutter.
 
 `output_start_mjd` sets a shared output time origin for merged scans. Output filenames and `start_sample` use this origin; `file_mjd` preserves the physical sample time. The JSON `observations` records each raw scan's true start; the raw sample index follows from the origin difference and the H5 `start_sample`. This supports the merged same-date FRB20201124A layout.
 
