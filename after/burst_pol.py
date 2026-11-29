@@ -49,12 +49,15 @@ def profile_noise_statistics(profile, noise_mask):
 def build_automatic_rm_grid(rm_min, rm_max, lambda2_sets, oversample=RM_GRID_OVERSAMPLE):
 
     rm_min, rm_max, oversample = float(rm_min), float(rm_max), float(oversample)
-    if rm_max <= rm_min: raise ValueError("rm_max 必须大于 rm_min")
+    if not np.isfinite(rm_min) or not np.isfinite(rm_max) or rm_max <= rm_min: raise ValueError("rm_min 和 rm_max 必须是有限数且 rm_max > rm_min")
+    if not np.isfinite(oversample) or oversample <= 0: raise ValueError(f"oversample 必须是正的有限数，当前 {oversample}")
     spans = []
     for lambda2 in lambda2_sets:
         finite = np.asarray(lambda2, dtype=np.float64)
         finite = finite[np.isfinite(finite)]
-        if finite.size >= 2 and float(np.max(finite) - np.min(finite)) > 0: spans.append(float(np.max(finite) - np.min(finite)))
+        if finite.size >= 2:
+            span = float(np.max(finite) - np.min(finite))
+            if span > 0: spans.append(span)
     if not spans: raise ValueError("自动 RM 网格至少需要两个不同的有效 λ² 频道")
 
     delta_lambda2 = max(spans)
@@ -263,7 +266,7 @@ def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask,
     burst_wave = wave[freq_index]
 
     # 2. RM 合成
-    rm_list, rm_grid_info = build_automatic_rm_grid(rm_min, rm_max, [np.asarray(burst_wave, dtype=np.float64) ** 2])
+    rm_list, rm_grid_info = build_automatic_rm_grid(rm_min, rm_max, [burst_wave**2])
     linear_pol            = rm_synthesis_on_grid(burst_I, burst_Q, burst_U, burst_wave, rm_list)
     print(f"    自动 RM 网格: {rm_grid_info['n_rm']} 点, 步长={rm_grid_info['rm_step']:.3f} rad/m^2, RMSF FWHM={rm_grid_info['rmsf_fwhm']:.3f} rad/m^2")
 

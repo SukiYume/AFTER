@@ -283,11 +283,10 @@ def analyze_one_file(cal_h5_path, output_dir, rfi_fft=False, rfi_channel_only=Tr
             r["time_start"] = min(r["time_start"] // extra_dt, iquv.shape[1])
             r["time_end"]   = min(-(-r["time_end"] // extra_dt), iquv.shape[1])
     if extra_df > 1:
-        iquv   = downsample_mean(iquv, axis=2, factor=extra_df)
-        n_keep = (freq.shape[0] // extra_df) * extra_df
-        freq   = np.nanmean(freq[:n_keep].reshape(-1, extra_df), axis=1)
-        if gain is not None: gain = np.nanmean(gain[:n_keep].reshape(-1, extra_df), axis=1)
-        if gain_err is not None: gain_err = np.nanmean(gain_err[:n_keep].reshape(-1, extra_df), axis=1)
+        iquv = downsample_mean(iquv, axis=2, factor=extra_df)
+        freq = downsample_mean(freq, axis=0, factor=extra_df)
+        if gain is not None: gain = downsample_mean(gain, axis=0, factor=extra_df)
+        if gain_err is not None: gain_err = downsample_mean(gain_err, axis=0, factor=extra_df)
         for r in burst_regions:
             r["freq_start"] = min(r["freq_start"] // extra_df, iquv.shape[2])
             r["freq_end"]   = min(-(-r["freq_end"] // extra_df), iquv.shape[2])
@@ -331,9 +330,9 @@ def analyze_one_file(cal_h5_path, output_dir, rfi_fft=False, rfi_channel_only=Tr
     for s in iquv: s[rfi_mask] = np.nan  # 四个 Stokes 用同一张掩码
     I, Q, U, V = iquv
 
-    # 6. 保存 Stokes I 的背景和残差轮廓，画总览图
-    background_profile = np.nanmean(baseline[0][:, ~rfi_channel], axis=1)
-    residual_profile   = np.nanmean(I[:, ~rfi_channel], axis=1)
+    # 6. 保存 Stokes I 的背景和残差轮廓，画总览图；两者共用同一张掩码，像素级掩码打开时也能保持 raw = background + residual
+    background_profile = np.nanmean(np.where(rfi_mask, np.nan, baseline[0]), axis=1)
+    residual_profile   = np.nanmean(I, axis=1)
     pd.DataFrame({
         "time_s"              : np.arange(nsamp) * time_reso,
         "background_sample"   : noise_mask,

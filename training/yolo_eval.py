@@ -15,7 +15,7 @@ from torchvision.ops import box_iou, nms
 METRIC_KEYS        = ("precision", "recall", "f1", "f1_conf", "ap50", "map50_95")       # 训练日志里的指标字段；EMA 权重用原名，原始权重加 _raw 后缀
 MAP_IOU_THRESHOLDS = tuple(float(x) for x in np.round(np.arange(0.50, 0.96, 0.05), 2))  # mAP50-95 用的 IoU 阈值：0.50, 0.55, ..., 0.95
 
-_DECODE_PATH_LOGGED = False  # 解码方式是否已经打印过；只在第一次解码时打印
+decode_path_logged = False  # 解码方式是否已经打印过；只在第一次解码时打印
 
 
 # 框从 [cx, cy, w, h] 转成 [x1, y1, x2, y2]；boxes 形状 [N, 4]
@@ -66,14 +66,14 @@ def conf_filter_e2e(dets_xyxy_conf_cls, conf_thr):
 # 把一个批次的模型输出解码成每张图一个 (置信度, xyxy 框)；由输出的形状判断走哪种解码
 def decode_to_xyxy_batches(raw, conf_thr, nms_iou_thr):
 
-    global _DECODE_PATH_LOGGED
+    global decode_path_logged
     if isinstance(raw, (list, tuple)): raw = raw[0]
     if raw.ndim != 3: raise ValueError(f"模型输出的形状不在预期内: {tuple(raw.shape)}")
 
     is_e2e = raw.shape[-1] >= 6 and raw.shape[1] > raw.shape[-1]
-    if not _DECODE_PATH_LOGGED:
-        _DECODE_PATH_LOGGED = True
-        path                = "YOLO26 e2e (no NMS)" if is_e2e else "YOLO11 traditional (with NMS)"
+    if not decode_path_logged:
+        decode_path_logged = True
+        path               = "YOLO26 e2e (no NMS)" if is_e2e else "YOLO11 traditional (with NMS)"
         print(f"[YOLO decode] raw shape={tuple(raw.shape)} -> {path}")
 
     if is_e2e: return [conf_filter_e2e(raw[i], conf_thr) for i in range(raw.shape[0])]
@@ -132,7 +132,7 @@ def pr_curve(all_tp, all_conf, total_gt):
 
     tp       = np.concatenate(all_tp)
     conf     = np.concatenate(all_conf)
-    order    = np.argsort(-conf)
+    order    = np.argsort(-conf, kind="stable")
     tp, conf = tp[order], conf[order]
 
     cum_tp    = np.cumsum(tp)
@@ -166,14 +166,6 @@ def pr_metrics_at_threshold(all_tp, all_conf, total_gt, iou_thr):
     best = int(np.argmax(f1))
 
     return {"precision": float(precision[best]), "recall": float(recall[best]), "f1": float(f1[best]), "f1_conf": float(conf[best]), "match_iou_thr": float(iou_thr)}
-
-
-# 由一个 IoU 阈值下的匹配结果算插值 AP
-def ap_from_matches(all_tp, all_conf, total_gt):
-
-    precision, recall, _, _ = pr_curve(all_tp, all_conf, total_gt)
-
-    return average_precision(precision, recall)
 
 
 # 在验证集上算检测指标
@@ -223,9 +215,9 @@ def evaluate_metrics(model, loader, device, imgsz, conf_thr=0.01, nms_iou_thr=0.
     # 2. 汇总：P/R/F1 用 match_iou_thr，AP 在十个阈值上各算一次
     match_thr           = float(match_iou_thr)
     metrics             = pr_metrics_at_threshold(all_tp[match_thr], all_conf, total_gt, match_thr)
-    ap_by_thr           = {thr: ap_from_matches(all_tp[thr], all_conf, total_gt) for thr in MAP_IOU_THRESHOLDS}
+    ap_by_thr           = {thr: average_precision(*pr_curve(all_tp[thr], all_conf, total_gt)[:2]) for thr in MAP_IOU_THRESHOLDS}
     metrics["ap50"]     = float(ap_by_thr[0.50])
-    metrics["map50_95"] = float(np.mean(list(ap_by_thr.values()))) if ap_by_thr else 0.0
+    metrics["map50_95"] = float(np.mean(list(ap_by_thr.values())))
 
     return metrics
 

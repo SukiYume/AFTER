@@ -124,10 +124,7 @@ def run_epoch(model, loader, device, optimizer=None, ema=None):
 
             pbar.set_description(f"{tag} [loss={totals['loss'] / total_samples:.3f}][box={totals['box'] / total_samples:.4f}][cls={totals['cls'] / total_samples:.4f}][dfl={totals['dfl'] / total_samples:.4f}]")
 
-    averages         = {k: totals[k] / total_samples for k in ("box", "cls", "dfl")}
-    averages["loss"] = totals["loss"] / total_samples
-
-    return averages
+    return {k: totals[k] / total_samples for k in LOSS_KEYS}
 
 
 # 把一组检测指标排成终端里的两行；tag 标明是 EMA 权重还是原始权重（RAW）
@@ -184,7 +181,7 @@ if __name__ == "__main__":
     print(f"[Data] train repeat policy: empty={empty_repeat}, single={single_repeat}, multi={multi_repeat}")
     train_data    = H5YOLODataset(train_df, val=False, mosaic_prob=args.mosaic_prob)
     val_data      = H5YOLODataset(val_df, val=True)
-    loader_kwargs = dict(num_workers=args.workers, pin_memory=torch.cuda.is_available(), collate_fn=yolo_collate_fn)
+    loader_kwargs = dict(num_workers=args.workers, pin_memory=device.type == "cuda", collate_fn=yolo_collate_fn)
     train_loader  = torch.utils.data.DataLoader(train_data, batch_size=args.batch_size, shuffle=True, **loader_kwargs)
     val_loader    = torch.utils.data.DataLoader(val_data, batch_size=args.batch_size, shuffle=False, **loader_kwargs)
 

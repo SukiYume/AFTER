@@ -37,7 +37,7 @@ def z_score_flagger(data, sigma):
 #   return     : rfi_channel 是 (频率,) 的 bool，rfi_pixel 是 (时间, 频率) 的 bool
 def cal_rfi(data, noise_mask, down_time=1, down_freq=1, fft=False):
 
-    work = data.copy().astype(np.float32, copy=False)
+    work = np.array(data, dtype=np.float32, copy=True)
 
     # 像素级：在原始分辨率上找孤立异常点，并换成全局中值，不让它影响通道级统计
     centered        = work - np.nanmean(work, axis=0, keepdims=True)

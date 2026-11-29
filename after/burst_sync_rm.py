@@ -663,6 +663,7 @@ def run_empirical_null(bursts, observed_curves, rm_grid, windows, weights, *, n_
     observed        = {}
     raw_maxima      = {}
     contrast_maxima = {}
+    window_masks    = {window["name"]: (rm_grid >= window["low"]) & (rm_grid <= window["high"]) for window in windows}
     for method in PRIMARY_METHODS:
         for window in windows:
             key                  = (method, window["name"])
@@ -677,10 +678,12 @@ def run_empirical_null(bursts, observed_curves, rm_grid, windows, weights, *, n_
     for trial in range(n_null):
         trial_curves = null_trial_curves(bursts, noise_transforms, weights, trial_rng)
         for method in PRIMARY_METHODS:
-            contrast_curve = standardized_curve(trial_curves[method])
+            raw_curve      = trial_curves[method]
+            contrast_curve = standardized_curve(raw_curve)
             for window in windows:
-                raw_maxima[(method, window["name"])][trial]      = peak_in_window(rm_grid, trial_curves[method], window)[1]
-                contrast_maxima[(method, window["name"])][trial] = peak_in_window(rm_grid, contrast_curve, window)[1]
+                mask                                             = window_masks[window["name"]]
+                raw_maxima[(method, window["name"])][trial]      = float(np.nanmax(raw_curve[mask]))
+                contrast_maxima[(method, window["name"])][trial] = float(np.nanmax(contrast_curve[mask]))
         if (trial + 1) % progress_step == 0 or trial + 1 == n_null: print(f"  null trials {trial + 1}/{n_null}", flush=True)
 
     rows = []
@@ -1283,7 +1286,7 @@ if __name__ == "__main__":
 
     # 这些参数写错后程序不会自己报错，会悄悄算出别的东西，或者读完全部文件才失败
     errors = []
-    if args.rm_max <= args.rm_min: errors.append(f"--rm-max 必须大于 --rm-min，当前 {args.rm_min:g}、{args.rm_max:g}")
+    if not np.isfinite(args.rm_min) or not np.isfinite(args.rm_max) or args.rm_max <= args.rm_min: errors.append(f"--rm-min 和 --rm-max 必须是有限数且 --rm-max > --rm-min，当前 {args.rm_min:g}、{args.rm_max:g}")
     if args.n_null < 0: errors.append(f"--n-null 不能为负，当前 {args.n_null}")
     if args.null_pool_size < 0: errors.append(f"--null-pool-size 不能为负，当前 {args.null_pool_size}")
     if args.min_time_snr < 0 or args.min_peak_snr < 0: errors.append("信噪比阈值不能为负")
@@ -1292,6 +1295,8 @@ if __name__ == "__main__":
     if args.freq_min is not None and args.freq_max is not None and args.freq_max <= args.freq_min: errors.append("--freq-max 必须大于 --freq-min")
     if args.max_weight_ratio < 1: errors.append(f"--max-weight-ratio 至少为 1，当前 {args.max_weight_ratio:g}")
     if args.transform_chunk_size < 1: errors.append(f"--transform-chunk-size 必须是正数，当前 {args.transform_chunk_size}")
+    if args.load_workers < 1: errors.append(f"--load-workers 至少为 1，当前 {args.load_workers}")
+    if args.file_list is None and not args.cal_dir.is_dir(): errors.append(f"--cal-dir 不是有效目录: {args.cal_dir}")
     if errors: raise ValueError("；".join(errors))
     cal_dir    = args.cal_dir.resolve()
     output_dir = args.output_dir.resolve()

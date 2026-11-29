@@ -73,8 +73,8 @@ def calibrate_to_iquv(data, noise_cal, t_cal, gain):
     if npol not in (2, 4): raise ValueError(f"data 的 npol 必须为 2 或 4，实际为 {npol}")
 
     # 两路各自用 noise_cal 归一化增益，再乘 t_cal / (2 × 增益) 换成 Jy
-    noise_a12 = np.where(noise_cal[0] > MIN_NOISE_CAL, 1.0 / noise_cal[0], 0.0)
-    noise_a22 = np.where(noise_cal[1] > MIN_NOISE_CAL, 1.0 / noise_cal[1], 0.0)
+    noise_a12 = np.divide(1.0, noise_cal[0], out=np.zeros_like(noise_cal[0], dtype=np.float64), where=noise_cal[0] > MIN_NOISE_CAL)
+    noise_a22 = np.divide(1.0, noise_cal[1], out=np.zeros_like(noise_cal[1], dtype=np.float64), where=noise_cal[1] > MIN_NOISE_CAL)
     scale_0   = t_cal[0] / (2.0 * gain)
     scale_1   = t_cal[1] / (2.0 * gain)
     I         = scale_0 * noise_a12 * data[:, 0, :] + scale_1 * noise_a22 * data[:, 1, :]
@@ -118,7 +118,8 @@ def process_one_burst(h5_input_path, output_dir, noise_cal, t_cal, ra, dec, beam
     # 1. 参数互斥关系；已有输出时跳过
     if target_time_reso is not None and down_time is not None: raise ValueError("target_time_reso 与 down_time 不能同时指定")
     if output_time_samples is not None and time_crop_samples is not None: raise ValueError("output_time_samples 与 time_crop_samples 不能同时指定")
-    if output_time_samples is not None and int(output_time_samples) <= 0: raise ValueError("output_time_samples 必须是正整数")
+    output_samples = None if output_time_samples is None else int(output_time_samples)
+    if output_samples is not None and output_samples <= 0: raise ValueError("output_time_samples 必须是正整数")
     basename = os.path.splitext(os.path.basename(h5_input_path))[0]
     out_h5   = os.path.join(output_dir, basename + "_cal.h5")
     if os.path.exists(out_h5) and not overwrite:
@@ -190,10 +191,10 @@ def process_one_burst(h5_input_path, output_dir, noise_cal, t_cal, ra, dec, beam
     # 7. output_time_samples：下采样之后做中心裁剪，第 0 点的时间和采样号同步平移
     nsamp_before_output_crop = nsamp
     output_crop_start        = 0
-    if output_time_samples is not None:
-        if int(output_time_samples) > nsamp: raise ValueError(f"output_time_samples={int(output_time_samples)} 超过下采样后时间长度 {nsamp}")
-        output_crop_start = (nsamp - int(output_time_samples)) // 2
-        nsamp             = int(output_time_samples)
+    if output_samples is not None:
+        if output_samples > nsamp: raise ValueError(f"output_time_samples={output_samples} 超过下采样后时间长度 {nsamp}")
+        output_crop_start = (nsamp - output_samples) // 2
+        nsamp             = output_samples
         iquv              = iquv[:, output_crop_start : output_crop_start + nsamp]
         file_mjd         += output_crop_start * save_dt * time_reso_raw / 86400.0
         start_sample     += output_crop_start * save_dt
@@ -205,10 +206,11 @@ def process_one_burst(h5_input_path, output_dir, noise_cal, t_cal, ra, dec, beam
     rfi_frac                 = np.sum(rfi_mask) / rfi_mask.size
 
     # 9. 快视图：只用于画图的副本抹掉 RFI、减去通道中值，再下采样到画图分辨率
-    plot_I                 = iquv[0].copy()
-    plot_freq              = freq
-    plot_I[rfi_mask]       = np.nan
-    plot_I                -= np.nanmedian(plot_I, axis=0)
+    plot_I           = iquv[0].copy()
+    plot_freq        = freq
+    plot_I[rfi_mask] = np.nan
+    valid_ch         = np.any(np.isfinite(plot_I), axis=0)
+    if np.any(valid_ch): plot_I[:, valid_ch] -= np.nanmedian(plot_I[:, valid_ch], axis=0)
     nsamp_plot, nchan_plot = plot_I.shape
     if extra_dt > 1:
         nsamp_plot = nsamp_plot // extra_dt
@@ -312,7 +314,7 @@ if __name__ == "__main__":
     print(f"找到 {len(burst_h5_list)} 个 burst 文件")
     beam_groups = defaultdict(list)
     for fname in burst_h5_list:
-        m = re.search(r"M(\d{2})", fname)
+        m = re.search(r"(?:^|[-_])M(\d{2})(?=[-_.]|$)", fname)
         if m is None: raise ValueError(f"文件名缺少波束编号 Mxx: {fname}")
         beam_groups[int(m.group(1))].append(os.path.join(BURST_DIR, fname))
 

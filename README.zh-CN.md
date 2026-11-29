@@ -6,7 +6,7 @@
 
 从已确认 burst TOA 到可复核的 FAST FRB 定标测量
 
-[![AFTER](https://img.shields.io/badge/FAST%20FRB-AFTER-1f6feb)](https://github.com/SukiYume/AFTER) [![GitHub Stars](https://img.shields.io/github/stars/SukiYume/AFTER.svg?label=Stars&logo=github)](https://github.com/SukiYume/AFTER) [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Codex Skill](https://img.shields.io/badge/Codex%20Skill-%E5%B7%B2%E5%8C%85%E5%90%AB-2ea44f)](skills/fast-frb-observation-processing/SKILL.md) [![Related](https://img.shields.io/badge/Search-DRAFTS-da282a)](https://github.com/SukiYume/DRAFTS)
+[![AFTER](https://img.shields.io/badge/FAST%20FRB-AFTER-1f6feb)](https://github.com/SukiYume/AFTER) [![GitHub Stars](https://img.shields.io/github/stars/SukiYume/AFTER.svg?label=Stars&logo=github)](https://github.com/SukiYume/AFTER) [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Agent Skill](https://img.shields.io/badge/Agent%20Skill-%E5%B7%B2%E5%8C%85%E5%90%AB-2ea44f)](skills/fast-frb-observation-processing/SKILL.md) [![Related](https://img.shields.io/badge/Search-DRAFTS-da282a)](https://github.com/SukiYume/DRAFTS)
 
 [项目概览](#项目概览) · [Agent 一句话安装](#agent-一句话安装) · [安装](#安装) · [处理流程](#after-处理流程) · [快速开始](#快速开始) · [批处理输入](#批处理输入与选项) · [数据契约](#数据契约) · [English](README.md)
 
@@ -74,7 +74,7 @@ python -m pip install -U pip
 python -m pip install -r requirements.txt
 ```
 
-需要 NVIDIA CUDA 或 AMD ROCm 加速时，先在 [PyTorch 官方安装页面](https://pytorch.org/get-started/locally/)根据操作系统和计算平台生成并执行 `torch`、`torchvision` 安装命令，再执行同一条 requirements 命令。`requirements.txt` 中未限定版本的 `torch` 条目会保留已经选好的硬件版本。
+需要 NVIDIA CUDA 或 AMD ROCm 加速时，先在 [PyTorch 官方安装页面](https://pytorch.org/get-started/locally/) 根据操作系统和计算平台生成并执行 `torch`、`torchvision` 安装命令，再执行同一条 requirements 命令。`requirements.txt` 中未限定版本的 `torch` 条目会保留已经选好的硬件版本。
 
 Git clone 包含默认检测模型、噪声管定标参考和 beam gain 表，这些资源作为普通仓库文件随代码下载。
 
@@ -94,9 +94,9 @@ python -m after.burst_sync_rm --help
 python -m after.burst_dashboard --help
 ```
 
-### 安装 Codex skill
+### 安装 Agent skill
 
-Codex 从 `~/.agents/skills` 发现用户级 skill，目录约定见[官方自定义指南](https://learn.chatgpt.com/docs/customization/overview)。从 AFTER 仓库根目录复制完整 skill 文件夹，其中包含参考文档和 agent 配置。
+遵循 `~/.agents/skills` 目录约定的 coding agent（如 Codex、Antigravity 等）会自动发现该目录下的用户级 skill。从 AFTER 仓库根目录复制完整 skill 文件夹，其中包含参考文档、辅助脚本和 agent 配置。
 
 Bash：
 
@@ -123,7 +123,7 @@ Test-Path (Join-Path $afterSkillRoot "fast-frb-observation-processing\agents\ope
 
 Bash 用户可把 `export DATA_PROCESSING_ROOT="/absolute/path/to/AFTER"` 添加到 shell profile，使后续会话也能定位仓库。这个变量帮助 agent 找到 checkout；AFTER 根据自身源码位置解析随仓库提供的资源。
 
-复制完成后，新建 Codex 任务即可发现已安装的 skill。安装过程中，agent 可以直接读取复制后的 `SKILL.md` 并完成自检。重启 Codex 应用或 CLI 后，进程会继承刚持久化到操作系统的 `DATA_PROCESSING_ROOT`。
+复制完成后，新建会话即可发现已安装的 skill。安装过程中，agent 可以直接读取复制后的 `SKILL.md` 并完成自检。重启应用或 CLI 后，进程会继承刚持久化到操作系统的 `DATA_PROCESSING_ROOT`。
 
 ## AFTER 处理流程
 
@@ -176,7 +176,7 @@ python batch_processing/batch_cut_burst_data.py \
 
 产物位于 `<output-root>/<date>/`，包含裁切 H5、定标所需的第一个匹配 beam FITS 和 `obs_info.json`。批处理默认裁切 `65536` 点。处理单次观测时，编辑 `after/cut_burst_data.py` 底部配置区，再运行 `python cut_burst_data.py`；这个入口的默认切片长度为 `4096` 点。
 
-搜索图文件名以 `-<秒数>.jpg` 结尾时，`skills/fast-frb-observation-processing/scripts/collect_toas.py <图片目录> <到达时间列表> --tbin <TBIN> --segment-length <采样点数>` 写出到达时间列表，每张图一行，到达时间后面跟图片文件名。脚本同时列出相距短于一个切片时长 `segment_length * TBIN` 的相邻到达时间，`49.152 us` 下的 `4096` 点对应 `201.33 ms`。以这样两个到达时间为中心的切片会重叠，同一个爆发可能出现在两个文件里；切片前修改这几行，例如围绕一个到达时间把两个信号切在一起，或者用 `start_sample` 安排它们的切片位置。
+搜索图文件名以 `-<秒数>.jpg` 或 `-<秒数>.png` 结尾时，运行 `python skills/fast-frb-observation-processing/scripts/collect_toas.py <图片目录> <到达时间列表> --tbin <TBIN> --segment-length <采样点数>` 提取保留两位小数的到达时间，并列出相距短于一个切片时长 `segment_length * TBIN` 的相邻到达时间（`49.152 us` 下的 `4096` 点对应 `201.33 ms`）。修改相近的几行（例如围绕一个到达时间合并附近信号，或用 `start_sample` 安排相邻切片位置）后，再运行 `python skills/fast-frb-observation-processing/scripts/collect_toas.py --check <到达时间文件或事件表> --tbin <TBIN> --segment-length <采样点数>` 确认切片之间没有重叠。
 
 ### 2. 定标
 
@@ -206,20 +206,15 @@ python batch_processing/batch_calibration.py \
 
 ### 3. 检测并复核 burst 区域
 
-先对所选观测运行自动检测：
+运行半自动检测（CLI 默认模式），交互查看 YOLO 候选框并直接确认或重画 burst 区域：
 
 ```bash
-python -m after.burst_detect \
-  --mode auto \
-  --cal-dir /path/to/after_runs/calibrated/FRBXXXX/YYYYMMDD \
-  --model-path models/best_model_yolo11n_ema.pth \
-  --model-name yolo11n \
-  --output-dir /path/to/after_runs/detections/FRBXXXX/YYYYMMDD
+python -m after.burst_detect --mode semi-auto --cal-dir /path/to/after_runs/calibrated/FRBXXXX/YYYYMMDD --model-path models/best_model_yolo11n_ema.pth --output-dir /path/to/after_runs/detections/FRBXXXX/YYYYMMDD
 ```
 
-检查检测输出目录中的 `plots/*_det.png`。需要修正部分文件时，删除 `detections.json` 中对应的相对路径键，将同一条命令改为 `--mode semi-auto` 后重跑，并保留其他设置。省略 `--mode` 时也默认进入 `semi-auto`；`--mode manual` 提供手工标注。
+需要无人值守自动检测时改用 `--mode auto`（完成后检查 `plots/*_det.png`），纯手工标注用 `--mode manual`。后续只需修正部分文件时，用 `skills/fast-frb-observation-processing/scripts/drop_detection_keys.py` 删掉 `detections.json` 中对应的键，再用上面的 `semi-auto` 命令重跑即可。
 
-复核窗口中，`x` 记录明确的空 burst 列表；`q` 或 `Esc` 保存已完成进度，并将当前文件留为待处理状态。H5 同目录中的配套 quicklook JPG 会作为只读参考面板显示，例如 `name_cal.h5` 对应 `name.jpg`。标注、RFI 掩码与续跑规则见[检测记录](#检测记录)。
+复核窗口中，`Enter`（或关闭窗口）接受当前框，鼠标左键拖拽重画（首次拖拽会清除模型框），右键撤销最近一框，`x` 记录明确的空 burst 列表，`q` 或 `Esc` 保存已完成进度并将当前文件留为待处理状态。H5 同目录中的配套 quicklook JPG 会作为只读参考面板显示（如 `name_cal.h5` 对应 `name.jpg`）。标注、RFI 掩码与续跑规则见[检测记录](#检测记录)。
 
 ### 4. 分析物理量
 

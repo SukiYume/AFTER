@@ -109,7 +109,7 @@ def collect_calibration_groups(sources, args):
                     with h5py.File(h5_path, "r") as h5:
                         matches = [record for record in active if math.isclose(record["dm"], float(h5.attrs["dm"]), rel_tol=0, abs_tol=DM_TOLERANCE)]
                 if len(matches) != 1: raise ValueError(f"{name}/{date} 在源表中应恰好对应一行，实际 {len(matches)} 行")
-                beam = re.search(r"M(\d{2})", os.path.basename(h5_path))
+                beam = re.search(r"(?:^|[-_])M(\d{2})(?=[-_.]|$)", os.path.basename(h5_path))
                 if beam is None: raise ValueError(f"文件名缺少波束编号 Mxx: {h5_path}")
                 beam_groups[(int(beam.group(1)), records.index(matches[0]))].append(h5_path)
 
@@ -121,7 +121,7 @@ def collect_calibration_groups(sources, args):
                 # 同日其他分段的同波束定标文件作为候选：后一段目录里的 _0001.fits 不一定含噪声管信号。不跨日期借用
                 cal_fits_candidates = [cal_fits_path]
                 for sibling_date in dates:
-                    if sibling_date == date or sibling_date.split("_", 1)[0] != date.split("_", 1)[0]: continue
+                    if sibling_date == date or sibling_date[:8] != date[:8]: continue
                     sibling_path = find_cal_fits(os.path.join(frb_dir, sibling_date), beam)
                     if sibling_path is not None and sibling_path not in cal_fits_candidates: cal_fits_candidates.append(sibling_path)
 
@@ -156,7 +156,7 @@ def process_group(group):
     errors = []
     for cal_fits_path in group["cal_fits_candidates"]:
         try:
-            nchan     = fits.getheader(cal_fits_path, 1)["NCHAN"]
+            nchan     = int(fits.getheader(cal_fits_path, 1)["NCHAN"])
             noise_cal = fold_noise_cal(cal_fits_path, diagnostic_dir=group["output_dir"], noise_period_s=group["noise_period_s"])
         except ValueError as exc:
             errors.append(f"{os.path.basename(cal_fits_path)}: {exc}")

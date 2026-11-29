@@ -89,20 +89,21 @@ def prepare_image_tiles(stokes_I, time_factor):
 
     # 频率轴：块均值到整数倍，结果不是 TILE_SIZE 时再线性插值对齐
     freq_factor = max(1, nchan // TILE_SIZE)
+    nc_keep     = (nchan // freq_factor) * freq_factor
     if freq_factor > 1:
-        nc_keep = (nchan // freq_factor) * freq_factor
-        data    = data[:, :nc_keep].reshape(nsamp, nc_keep // freq_factor, freq_factor).mean(axis=2)
+        data = data[:, :nc_keep].reshape(nsamp, nc_keep // freq_factor, freq_factor).mean(axis=2)
     if data.shape[1] != TILE_SIZE:
         data        = np.asarray(zoom(data, (1, TILE_SIZE / data.shape[1]), order=1))
-        freq_factor = nchan / TILE_SIZE
+        freq_factor = nc_keep / TILE_SIZE
 
     # 时间轴：块均值下采样，不足 TILE_SIZE 列时线性插值补齐
-    nt_keep = (nsamp // time_factor) * time_factor
-    nt_ds   = nt_keep // time_factor
-    data    = np.asarray(data[:nt_keep].reshape(nt_ds, time_factor, TILE_SIZE).mean(axis=1) if time_factor > 1 else data[:nt_keep])
+    time_factor = max(1, min(int(time_factor), nsamp))
+    nt_keep     = (nsamp // time_factor) * time_factor
+    nt_ds       = nt_keep // time_factor
+    data        = np.asarray(data[:nt_keep].reshape(nt_ds, time_factor, TILE_SIZE).mean(axis=1) if time_factor > 1 else data[:nt_keep])
     if nt_ds < TILE_SIZE:
         data        = np.asarray(zoom(data, (TILE_SIZE / nt_ds, 1), order=1))
-        time_factor = nsamp / TILE_SIZE
+        time_factor = nt_keep / TILE_SIZE
         nt_ds       = TILE_SIZE
 
     # 每 TILE_SIZE 列切一块，末尾不足的用全图中值填充
@@ -174,13 +175,12 @@ def boxes_to_regions_tiled(tile_results, time_factor, freq_factor, nsamp, nchan)
     for boxes, scores, t_offset in tile_results:
         if boxes is None: continue
         for (cx, cy, w, h), score in zip(boxes, scores):
-            regions.append({
-                "time_start" : max(0, int((cx - w / 2) * time_factor) + int(t_offset)),
-                "time_end"   : min(nsamp, int((cx + w / 2) * time_factor) + int(t_offset)),
-                "freq_start" : max(0, int((cy - h / 2) * freq_factor)),
-                "freq_end"   : min(nchan, int((cy + h / 2) * freq_factor)),
-                "confidence" : float(score),
-            })
+            t_start = max(0, int((cx - w / 2) * time_factor) + int(t_offset))
+            t_end   = min(nsamp, int((cx + w / 2) * time_factor) + int(t_offset))
+            f_start = max(0, int((cy - h / 2) * freq_factor))
+            f_end   = min(nchan, int((cy + h / 2) * freq_factor))
+            if t_end <= t_start or f_end <= f_start: continue  # 末尾图块填充区里的伪框裁完会变成空区间
+            regions.append({"time_start": t_start, "time_end": t_end, "freq_start": f_start, "freq_end": f_end, "confidence": float(score)})
 
     return regions
 
@@ -380,10 +380,10 @@ def on_mouse_release(event, ui):
     min_px = REVIEW_MIN_BOX_PX * ui["canvas"].device_pixel_ratio
     if abs(end[0] - start[0]) < min_px or abs(end[1] - start[1]) < min_px: return
 
-    # 显示像素换成 (ms, MHz)：坐标轴是线性刻度，贴边时比例恰为 0 或 1，结果与坐标轴范围完全相等，不会丢掉最边上的通道
+    # 显示像素换成 (ms, MHz)：未缩放时坐标轴端点对齐到保存数据的完整范围，贴边拖拽不会因画图下采样丢掉边缘通道
     bbox   = ui["ax_spec"].bbox
-    xa, xb = ui["ax_spec"].get_xlim()
-    ya, yb = ui["ax_spec"].get_ylim()
+    xa, xb = ui["full_xlim"] if np.allclose(ui["ax_spec"].get_xlim(), ui["plot_xlim"]) else ui["ax_spec"].get_xlim()
+    ya, yb = ui["full_ylim"] if np.allclose(ui["ax_spec"].get_ylim(), ui["plot_ylim"]) else ui["ax_spec"].get_ylim()
     x0, x1 = (xa * (1 - fx) + xb * fx for fx in ((start[0] - bbox.x0) / bbox.width, (end[0] - bbox.x0) / bbox.width))
     y0, y1 = (ya * (1 - fy) + yb * fy for fy in ((start[1] - bbox.y0) / bbox.height, (end[1] - bbox.y0) / bbox.height))
 
@@ -464,6 +464,10 @@ def review_interactive(panel, freq, time_reso, nsamp, burst_regions=None, refere
         "canvas"        : canvas,
         "ax_prof"       : ax_prof,
         "ax_spec"       : ax_spec,
+        "plot_xlim"     : ax_spec.get_xlim(),
+        "plot_ylim"     : ax_spec.get_ylim(),
+        "full_xlim"     : (0.0, float(nsamp * time_reso * 1e3)),
+        "full_ylim"     : (float(freq[0]), float(freq[-1])),
         "toolbar"       : getattr(canvas.manager, "toolbar", None),  # 拖拽预览用工具栏的原生橡皮筋框，由 GUI 直接画在画布上方，不触发 Matplotlib 重绘
         "use_blit"      : canvas.supports_blit,                      # 支持 blit 时用户框不参与常规重绘，增删框只恢复底图再叠画
         "model_artists" : add_region_patches(ax_prof, ax_spec, burst_regions, freq, time_reso, linewidth=1.5),  # 模型框的图元，第一次拖框时整体清掉
@@ -478,8 +482,16 @@ def review_interactive(panel, freq, time_reso, nsamp, burst_regions=None, refere
     cids = [canvas.mpl_connect(name, partial(func, ui=ui)) for name, func in handlers.items()]
 
     # 3. 显示窗口并等待指令。首次绘制在 pause 里完成，这期间已经按键或关窗时不能再进入事件循环，否则窗口关掉后会一直卡住
-    if reference_image is None: fig.tight_layout(pad=0.8)
+    if reference_image is None:
+        fig.tight_layout(pad=0.8)
+        fig.subplots_adjust(hspace=0)  # tight_layout 会覆盖 GridSpec 的 hspace=0，重新贴紧上下两个面板
     plt.show(block=False)
+    window = getattr(canvas.manager, "window", None)
+    try:  # Windows/Qt 下把窗口提到前台；后端不支持或窗口已关时跳过
+        for method in ("showNormal", "raise_", "activateWindow"):
+            if hasattr(window, method): getattr(window, method)()
+    except Exception:
+        pass
     plt.pause(0.2)
     try:
         if ui["command"] is None: canvas.start_event_loop(timeout=0)
@@ -543,7 +555,7 @@ def write_detection_results(h5_path, iquv, burst_regions, rfi_fft=False, npol=4)
     work            = np.asarray(iquv, dtype=np.float32)
     _, nsamp, nchan = work.shape
     noise_mask      = np.ones(nsamp, dtype=bool)
-    for region in burst_regions: noise_mask[region["time_start"] : region["time_end"]] = False
+    for region in burst_regions: noise_mask[max(0, region["time_start"]) : min(nsamp, region["time_end"])] = False
     if not np.any(noise_mask): noise_mask[:] = True
 
     # 各通道减去噪声时段的中值后找 RFI

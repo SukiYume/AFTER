@@ -1,10 +1,8 @@
 # Installation and validation
 
-Read this reference when the request is to install AFTER or this skill, or to validate an existing installation.
-
 ## Install AFTER
 
-AFTER needs Git, a 64-bit Python 3.10 or newer with `venv` and `pip`, and network access to GitHub and the Python package index. When no checkout exists, clone it and create an environment; use the environment the user names instead of `.venv` when one is given.
+Requires Git, 64-bit Python 3.10+ with `venv` and `pip`, and network access. Use the user's named environment instead of `.venv` when supplied.
 
 ```bash
 git clone https://github.com/SukiYume/AFTER.git AFTER
@@ -15,13 +13,11 @@ python -m pip install -U pip
 python -m pip install -r requirements.txt
 ```
 
-On Windows PowerShell the second half is `python -m venv .venv`, `.\.venv\Scripts\Activate.ps1`, and the same two `pip` commands. CPU execution needs nothing more. For NVIDIA CUDA or AMD ROCm acceleration, install `torch` and `torchvision` first with the command the official PyTorch installer gives for the platform, then run the requirements command; the unversioned `torch` entries in `requirements.txt` keep that build. The clone already contains the detector checkpoint, the noise-calibration reference, and the beam-gain table.
+On Windows PowerShell: `python -m venv .venv`, `.\.venv\Scripts\Activate.ps1`, then the same two `pip` commands. For CUDA or ROCm GPU acceleration, install `torch` and `torchvision` from the official PyTorch installer first, then run `pip install -r requirements.txt`. Persist `DATA_PROCESSING_ROOT` as the absolute repository root.
 
-Persist `DATA_PROCESSING_ROOT` as the absolute path of the repository root so that later sessions find the checkout.
+## Validate installation
 
-## Validate the installation
-
-Run these from the repository root in the activated environment. Each must exit with status 0; report the ones that fail with their output. Validation-only work uses the existing checkout and environment.
+Run from the repository root in the activated environment; each command must exit 0:
 
 ```bash
 python -c "import numpy, scipy, h5py, astropy, matplotlib, pandas, seaborn, numba, cv2, torch, torchvision, ultralytics; print('dependency imports OK')"
@@ -37,15 +33,13 @@ python -m after.burst_sync_rm --help
 python -m after.burst_dashboard --help
 ```
 
-## Install and validate the skill
+## Install the skill
 
-Codex discovers user skills under `~/.agents/skills`. From the repository root, copy the complete skill folder, including `agents/`, `references/`, and `scripts/`:
+Copy the complete skill directory (including `agents/`, `references/`, and `scripts/`) from the repository root:
 
 ```bash
 mkdir -p "$HOME/.agents/skills"
 cp -R skills/fast-frb-observation-processing "$HOME/.agents/skills/"
 ```
 
-On Windows PowerShell use `Copy-Item -Recurse -Force .\skills\fast-frb-observation-processing (Join-Path $HOME ".agents\skills")` after creating that directory. Run an available skill validator on the installed copy, using `PYTHONUTF8=1` on Windows when needed. If the host lacks a validator, check by hand that the YAML metadata of `SKILL.md` and `agents/openai.yaml` parses and that every linked reference and script exists, then report that validation scope.
-
-Read the installed skill directly during the installation task; a new Codex task discovers it, and a restarted app or CLI receives newly persisted environment variables.
+On Windows PowerShell: `New-Item -ItemType Directory -Force (Join-Path $HOME ".agents\skills") | Out-Null; Copy-Item -Recurse -Force .\skills\fast-frb-observation-processing (Join-Path $HOME ".agents\skills")`. Verify `SKILL.md`, `agents/openai.yaml`, and all linked files in `references/` and `scripts/` exist.

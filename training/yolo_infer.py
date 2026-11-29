@@ -20,7 +20,7 @@ import torch
 
 from yolo_data import get_train_val, normalize_image
 from yolo_eval import decode_raw
-from yolo_train import build_yolo_model, setup_criterion
+from yolo_train import build_yolo_model
 
 DEVICE             = torch.device("cuda" if torch.cuda.is_available() else "cpu")   # 推理设备：有 GPU 用 GPU，否则用 CPU
 TRAINING_DIR       = Path(__file__).resolve().parent                                # 本脚本所在的 training 目录
@@ -35,7 +35,6 @@ def load_model(model_name="yolo11n", model_path=None):
     if not model_path.is_file(): raise FileNotFoundError(f"找不到模型权重: {model_path}")
 
     model = build_yolo_model(model_name, nc=1, load_pretrained=False)
-    model = setup_criterion(model)
     state = torch.load(model_path, map_location=DEVICE, weights_only=True)
     model.load_state_dict(state)
     model = model.to(DEVICE).eval()
@@ -72,10 +71,9 @@ def draw_preview(img, bboxes, pred_conf, pred_boxes, sample_idx):
     image_vis = cv2.cvtColor(image_np, cv2.COLOR_GRAY2BGR)
 
     # 标注框
-    if isinstance(bboxes, np.ndarray) and bboxes.ndim == 2 and len(bboxes) > 0:
-        for x, y, w, h in bboxes.astype(np.int32):
-            cv2.rectangle(image_vis, (x, y), (x + w, y + h), (0, 255, 0), 1)
-            cv2.drawMarker(image_vis, (int(x + w / 2), int(y + h / 2)), (0, 255, 0), cv2.MARKER_CROSS, 6, 1)
+    for x, y, w, h in bboxes.astype(np.int32):
+        cv2.rectangle(image_vis, (x, y), (x + w, y + h), (0, 255, 0), 1)
+        cv2.drawMarker(image_vis, (int(x + w / 2), int(y + h / 2)), (0, 255, 0), cv2.MARKER_CROSS, 6, 1)
 
     # 预测框
     if pred_boxes is not None:

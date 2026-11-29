@@ -42,8 +42,8 @@ def find_file_list(data_path, beam, raw_prefix=None, first_index=1, last_index=N
         index = int(match[2])
         if index < first_index or (last_index is not None and index > last_index): continue
         logical_name = name if match[3] is None else name[: -(len(match[3]) + 1)]
-        if logical_name not in selected or name == logical_name: selected[logical_name] = name
-    files = [selected[key] for key in sorted(selected, key=lambda name: (re.match(r"(.+)_(\d+)\.fits$", name)[1], int(re.match(r"(.+)_(\d+)\.fits$", name)[2])))]
+        if logical_name not in selected or name == logical_name: selected[logical_name] = (match[1], index, name)
+    files = [name for _, _, name in sorted(selected.values())]
 
     if raw_prefix:
         indices  = [int(re.search(r"_(\d+)\.fits", name)[1]) for name in files]

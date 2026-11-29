@@ -1,39 +1,31 @@
 # Reruns and recovery
 
-Read this reference when prior outputs exist, a stage must be repeated, or the user requests a changed DM, calibration, resolution, model, label set, or range.
+Use this reference when repeating a stage, changing parameters, or recovering from a failure.
 
-## Reuse and authorization
+## Downstream rebuild scope
 
-Identify the requested run and resolve its absolute output paths before overwrite or cleanup. Existing authorization for that target and operation remains sufficient. Use a separate output directory for a scientific comparison or alternate parameter set. For an authorized in-place rerun, rebuild every dependent product that the table lists for the change.
+Use a separate output directory for parameter comparisons. For an in-place rerun (only on explicit target paths), rebuild every downstream stage affected:
 
-| Change | Required downstream action |
+| What changed | Required rebuild |
 |---|---|
-| Raw input, TOA/cut center, cut DM or segment length | Re-cut, calibrate, detect/review, analyze and rebuild requested summaries. |
-| Coordinates/beam, calibration assets, noise period, RFI, saved resolution/crop | Recalibrate, detect/review, analyze and rebuild requested summaries. |
-| Model, confidence or detection RFI | Run detection with the intended settings, review its current labels, then analyze and summarize. |
-| Accepted labels | Run the detection check of `SKILL.md` section 6, rerun analysis, then summarize. |
-| Analysis DM/RM bounds, time/frequency selection or resolution | Run analysis in the chosen directory and rebuild its summary. |
-| Dashboard presentation | Regenerate the dashboard. |
+| Raw input, TOAs, cut DM, or `segment_length` | Cut -> Calibrate -> Detect/Review -> Analyze -> Dashboard |
+| Coordinates, beam, cal assets, noise period, RFI, saved resolution/crop | Calibrate -> Detect/Review -> Analyze -> Dashboard |
+| Detection model, confidence, or detection RFI | Detect/Review -> Analyze -> Dashboard |
+| Accepted H5 labels | `check_products.py det` -> Analyze -> Dashboard |
+| Analysis DM/RM bounds, resolution, or time/freq gates | Analyze (new dir or rerun) -> Dashboard |
+| Dashboard presentation options | Dashboard only |
 
-Cutting and calibration skip a product whose output file already exists and do not compare it with the current inputs or settings. After a change listed in the table, rerun the affected stage in a separate output directory, or in place with `--overwrite` for the batch entry points and `OVERWRITE = True` for the single-directory calibration constants. The single-observation cutter has no overwrite switch; remove the cut H5 files it should rebuild.
+## Skip and overwrite behavior
 
-Recalibration clears previous labels when it regenerates calibrated H5. Detection skips every file whose relative-path key is already in `detections.json`, regardless of model, settings, or code changes; files without a key are processed. After recalibration, remove the affected keys or use a new detection output directory so that detection processes the regenerated files. Preserve reviewed products in a separate run for a new model/configuration comparison.
+- **Cutting & calibration** skip existing output files without comparing parameters. Pass `--overwrite` to rebuild in place (`OVERWRITE = True` in `after/calibration.py`; single-obs cutter has no overwrite flag—remove target `.h5` files).
+- **Caution with `batch_cut_burst_data.py --overwrite`**: it clears all existing H5 files matching `<FRB>-<output_date>-M<beam>-*.h5` before rebuilding selected rows, which can delete cuts outside the current TOA subset. Confirm the clearing scope first, or delete only the specific cut files.
+- **Detection** skips every file whose relative-path key is already in `detections.json`. After recalibration (which wipes `attrs["bursts"]`), either use a new detection output directory or drop the affected keys with `scripts/drop_detection_keys.py`.
+- **Analysis** invalidates the old `burst_results.csv` on start and rewrites CSV + manifest, leaving stale per-burst plots if regions were removed; prefer a fresh analysis directory when labels change.
 
-Analysis starts from the files that passed the detection check; they need no further validation. Analysis rewrites the CSV and manifest of its output directory and leaves the plots of regions that no longer exist, so use a new analysis directory after labels change. Keep any explicitly requested metadata migration separate from ordinary processing.
+## Common recovery cases
 
-For a subset of cut files, delete those H5 files and rerun, or use a separate output directory. The batch cutter's `--overwrite` option clears every matching source/date/beam H5 before rebuilding selected rows; that scope can include cuts outside the requested TOAs. Verify the complete clearing scope before invoking it.
-
-## Recovery cases
-
-- **Missing labels after recalibration:** run detection on the new products and continue from section 6 of `SKILL.md`.
-- **Unexpected raw-time peak flux:** choose a separate calibrated output with `down_time=1`, then detect/review and analyze the resulting products.
-- **Wrong cut duration:** confirm the intended raw sample count, verify cleanup authorization and resolved targets, then rebuild only the affected chain.
-- **Calibration fold fails:** verify the nominal period, selected beam/date FITS, cycle coverage, and On/Off diagnostic. Batch fallback handles folding validation failures using same-date, same-beam segments. A missing calibration FITS in the input date directory stops batch preparation. Record the actual selected file or failure.
-- **Effective burst band or background is empty:** retain the invalid state, inspect labels/RFI/data coverage, and correct the relevant upstream stage.
-- **Every reviewed label list is empty:** run analysis once to produce the current header-only CSV and `no_bursts` manifest, then complete the run record.
-- **Missing H5 label attribute:** recover the intended accepted labels or run detection/review, then run the detection check of section 6.
-- **RM boundary peak:** verify frequency resolution and then use a justified expanded range in a separate analysis directory.
-- **Single-burst rerun:** use an isolated cal-dir copy/view containing the selected H5 and a separate analysis directory; record its source product.
-- **Analysis failure:** inspect `analysis_manifest.json` and the recorded error. The dashboard requires a successful analysis state.
-
-Update `processing_run.json` with the failed or completed stage, the exact commands, and the action that remains.
+- **Calibration noise-cal fold fails:** verify `--noise-period-s` (`0.1`, `0.2`, `0.4`, `1`, `2` s), inspect the diagnostic PNG, or run `python -m after.calibration_noise <cal_fits> --noise-period-s <seconds> --output-dir <dir>` standalone. Batch calibration automatically tries sibling same-date segments (`YYYYMMDD_1`, `YYYYMMDD_2`) for the same beam on `ValueError`.
+- **RM boundary peak:** verify saved frequency channel width supports the wider RM range, then rerun analysis with expanded `--rm-min`/`--rm-max` in a separate output directory.
+- **Unexpected raw-time peak flux:** recalibrate into a separate directory with `--down-time 1`, then detect/review and analyze.
+- **Single-burst rerun:** place only the target `*_cal.h5` in an isolated directory (or symlink/copy) and analyze into a separate output directory.
+- **Analysis failed (`status="failed"`):** inspect `analysis_manifest.json` for the recorded error, fix the upstream issue (commonly missing or out-of-bounds `attrs["bursts"]`), and rerun.

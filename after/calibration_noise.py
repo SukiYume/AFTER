@@ -188,7 +188,9 @@ def band_diagnostic(fold, science_band_mhz):
     low, high = map(float, science_band_mhz)
     band_mask = (frequency >= low) & (frequency <= high)
     if np.count_nonzero(band_mask) < MIN_VALID_CHANNELS:
-        low, high = (float(value) for value in np.nanpercentile(frequency[np.isfinite(frequency)], (10.0, 90.0)))
+        finite_freq = frequency[np.isfinite(frequency)]
+        if finite_freq.size < MIN_VALID_CHANNELS: raise ValueError("有效频率通道不足 4 个")
+        low, high = (float(value) for value in np.nanpercentile(finite_freq, (10.0, 90.0)))
         band_mask = (frequency >= low) & (frequency <= high)
 
     # 可用通道：响应有限且为正，并且不低于频段中值的 MIN_RESPONSE_FRACTION
@@ -347,13 +349,18 @@ def plot_noise_cal_diagnostic(fold, output, science_band_mhz=DEFAULT_SCIENCE_BAN
     ax2.tick_params(axis="y", colors=GREEN)
     ax.legend([line_gain, line_pol], [str(line_gain.get_label()), str(line_pol.get_label())], frameon=False, loc="best")
 
-    # 7. 保存：先写临时文件再改名
+    # 7. 保存：临时文件名带进程号，多进程写同一目录不冲突；异常时清理图窗和临时文件
+    output    = Path(output)
+    temporary = output.with_name(f".{output.stem}.{os.getpid()}.tmp.png")
     fig.text(0.5, 0.012, "Input products: AABBCRCI.  D: C = sqrt(U²+V²), cos φ = U/C, sin φ = V/C, φ = atan2(V,U).  Leakage terms are outside this diagnostic.", ha="center", va="bottom", fontsize=9.3, color="#444444")
     fig.tight_layout(rect=(0.025, 0.035, 0.985, 0.965), h_pad=2.0, w_pad=1.6)
     output.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(str(output) + ".tmp", dpi=220, bbox_inches="tight", format="png")
-    plt.close(fig)
-    os.replace(str(output) + ".tmp", output)
+    try:
+        fig.savefig(temporary, dpi=220, bbox_inches="tight", format="png")
+        os.replace(temporary, output)
+    finally:
+        plt.close(fig)
+        if temporary.exists(): temporary.unlink()
 
     return fold_data["step_cv_percent"]
 

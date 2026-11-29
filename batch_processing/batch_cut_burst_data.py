@@ -37,7 +37,7 @@ def read_burst_txt(path):
     rows, header = [], []
     with path.open("r", encoding="utf-8") as f:
         for line_no, line in enumerate(f, start=1):
-            names = [name.lower() for name in line.lstrip("# \t").split()]
+            names = [name.lower() for name in line.lstrip("# \t").split("#", 1)[0].split()]
             if names[:7] == REQUIRED_COLUMNS:  # 表头行，写成注释（# base project ...）也认
                 header = names
                 continue
@@ -148,8 +148,11 @@ if __name__ == "__main__":
 
     # 2. 读事件表并分组；每组的输出目录和文件名里的源名由是否分源决定
     burst_txt     = Path(args.burst_txt)
-    save_frb_name = args.save_frb_name or burst_txt.name[: -len("_Burst.txt")]
-    rows          = read_burst_txt(burst_txt)
+    save_frb_name = args.save_frb_name
+    if not args.by_source and not save_frb_name:
+        if not burst_txt.name.endswith("_Burst.txt") or len(burst_txt.name) <= len("_Burst.txt"): raise SystemExit(f"未指定 --save-frb-name 或 --by-source 时，事件表文件名需要形如 <源名>_Burst.txt，当前是 {burst_txt.name}")
+        save_frb_name = burst_txt.name[: -len("_Burst.txt")]
+    rows = read_burst_txt(burst_txt)
     if args.only_source: rows = [row for row in rows if row["name"] in args.only_source]
     if args.only_date: rows = [row for row in rows if row["date"] in args.only_date]
     if not rows: raise SystemExit(f"{burst_txt} 中没有要处理的行")
@@ -169,7 +172,8 @@ if __name__ == "__main__":
     # 4. 逐组切片，再为每个输出目录汇总 obs_info.json
     observations = defaultdict(list)  # (输出日期目录, 源名) -> 场次记录列表
     for key, group_rows, save_path, frb_name in groups:
-        observations[(save_path, frb_name)].append(cut_group(key, group_rows, save_path, frb_name, args.workers, args.overwrite, not args.no_copy_first_fits, args.dry_run))
+        record = cut_group(key, group_rows, save_path, frb_name, args.workers, args.overwrite, not args.no_copy_first_fits, args.dry_run)
+        if record is not None: observations[(save_path, frb_name)].append(record)
     if not args.dry_run:
         for (save_path, frb_name), records in sorted(observations.items()):
             write_obs_info_json(save_path, records, frb_name, save_path.name)

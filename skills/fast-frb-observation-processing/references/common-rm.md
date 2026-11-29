@@ -1,48 +1,43 @@
-# Common-RM processing
+# Common-RM processing (`after.burst_sync_rm`)
 
-Use this mode for a requested common-RM search. Run it from the repository root with run-specific paths and justified RM bounds:
+Detailed reference for multi-burst joint RM measurement. Basic command and entry rules live in Section 7 of `SKILL.md`.
 
-```bash
-python -m after.burst_sync_rm \
-  --cal-dir <cal-root>/<FRB>/<date> \
-  --output-dir <joint-rm>/<FRB>/<date> \
-  --rm-min -1000 \
-  --rm-max 1000 \
-  --test-window full:-1000:1000 \
-  --n-null 1000
-```
+## Method and selection defaults
 
-Select an output directory that has yet to be created; the CLI requires a new directory. Add `--recursive` when H5 files occupy nested directories, or pass `--file-list` with one H5 path per line to choose the files. Declare the RM test windows before inspecting search results: repeat `--test-window NAME:LOW:HIGH`, each inside the RM bounds. Set `--rm-min` and `--rm-max` for the science case, because the defaults span ±50000 rad m^-2.
+- **Input**: labeled `npol=4` calibrated H5 files (`attrs["bursts"]`). Each accepted region is a component; `npol=2` files are skipped with a recorded reason.
+- **Channel RFI**: union of stored calibration/detection channel masks, recalculated all-Stokes channel mask, and robust local channel mask (`--stored-masks-only` skips recalculation; `--rfi-fft` switches recalculation to FFT). Pixel masks are not applied.
+- **Time-sample selection (Stokes I only)**: candidate samples above `--min-time-snr` (default `5.0`) from components above `--min-peak-snr` (default `5.0`) are ranked across all components; the retained prefix maximizes `sum(I_sample_S/N^2) / sqrt(n_selected)`. Because selection is per sample, all retained samples can come from a single bright component — always report the actual contributing component count.
+- **Two PA-independent statistics**:
+  - `time_pa_power`: sum over components and selected time samples of `|F_bt(RM)|^2` normalized by per-time Q/U noise variance.
+  - `linear_degree_stack`: fixed-weight stack of robustly standardized per-component RM-vs-linear-degree curves (`--curve-weighting equal` default, or `peak-snr` capped by `--max-weight-ratio 4.0`).
+- **RM grid and null trials**: RM grid spacing is derived automatically from the widest effective `lambda^2` span (8 samples per RMSF FWHM). Off-pulse null trials (`--n-null 1000`, `--seed 12110200`) preserve per-component sample counts and channel masks and calibrate look-elsewhere empirical p-values inside each pre-declared `--test-window NAME:LOW:HIGH`.
 
-The selection, RFI, weighting, and null-trial options keep their defaults unless the request sets them; `--help` lists them. Change one only with a stated reason, and record it with the run.
+## Optional CLI flags (change only when requested)
 
-## Input and selection
+| Flag | Default | Purpose |
+|---|---|---|
+| `--recursive` / `--file-list <txt>` | off / none | Scan nested directories or select an explicit list of H5 paths (one per line). |
+| `--run-label <str>` | none | Label written into summary tables, JSON, and figure title. |
+| `--test-window NAME:LOW:HIGH` | full grid | Repeatable pre-declared RM search window for empirical p-values. |
+| `--n-null <int>` / `--null-pool-size <int>` | `1000` / `0` | Number of off-pulse trials (`0` disables null) and max off-pulse pool per component (`0` = all). |
+| `--min-time-snr` / `--min-peak-snr` | `5.0` / `5.0` | Stokes-I sample and component S/N floors. |
+| `--max-bursts <int>` | none | Retain only the top-N components by Stokes-I peak S/N. |
+| `--freq-min` / `--freq-max` / `--min-channels` | none / none / `32` | Frequency bounds (MHz) and minimum usable channels per component. |
+| `--curve-weighting` / `--max-weight-ratio` | `equal` / `4.0` | Weighting for `linear_degree_stack`. |
+| `--load-workers <int>` | `1` | Parallel processes for loading H5s and recomputing RFI. |
 
-- The search needs four original polarization products and accepted H5 labels. It reads `npol` from each file and skips two-product files with a recorded reason.
-- The saved frequency resolution must suit the requested absolute RM (channel-width criterion in section 5 of `SKILL.md`). Evaluate it here only when the bounds exceed those considered at calibration or the files were calibrated outside this run, and use a sufficiently fine calibrated product when channel averaging limits the search.
-- Each accepted region is a component. The search masks the union of stored and recalculated **channel-level** RFI; leave that default in place.
-- Candidate time samples are selected from Stokes I alone, above the absolute S/N floor. The tool ranks the samples jointly and keeps the prefix that maximizes `sum(I_sample_S/N**2) / sqrt(n_selected)`.
-- The synchronization unit is a selected time sample, so all retained samples can come from one strong component. Report the actual contributing components and their influence.
+## Expected artifacts and summary statuses
 
-## Methods and significance
+Always written: `run_summary.json`, `run_manifest.json`, `burst_sync_rm_summary.csv`, `burst_sync_rm_summary.txt`, `selected_bursts.csv`, `time_sample_selection.csv`, `leave_one_burst_out.csv`, and `burst_sync_rm.png`. Eligible runs also write `burst_sync_rm_curves.npz`; completed null runs (`--n-null > 0`) add `offpulse_null_maxima.npz` and `offpulse_pool_indices.npz`.
 
-The tool computes two PA-independent statistics; report both. `time_pa_power` is the sum of per-time Faraday powers normalized by Q/U noise variance, and `linear_degree_stack` is the fixed-weight stack of standardized per-component RM-versus-linear-degree curves.
+| `run_summary.json` status | Meaning |
+|---|---|
+| `robust_both_methods` | Both statistics reach empirical `p <= 0.01` and peaks agree within 1 RMSF FWHM in the primary window. |
+| `marginal_both_methods` | Consistent peaks within 1 RMSF FWHM with both `p <= 0.05`. |
+| `both_methods_peak_disagreement` | Both reach `p <= 0.01`, but peaks differ by > 1 RMSF FWHM; report the disagreement. |
+| `one_method_detected_consistent` / `one_method_detected_peak_disagreement` | Only one statistic reaches `p <= 0.01`; report which method detected and peak agreement. |
+| `no_robust_detection` | Completed tests below detection thresholds under the declared settings. |
+| `null_not_run` | Run executed with `--n-null 0`; no empirical p-values available. |
+| `no_eligible_components` | No components passed selection/NPOL/channel gates; inspect `warnings` and input `npol`. |
 
-Significance comes from off-pulse trials with matching time-sample counts and channel masks. State the RM window to which each empirical p-value applies, and compare a result only with the null calibration of the same window.
-
-The RM grid is derived automatically from the effective lambda-squared coverage; the user supplies only the bounds. The run summary records the spacing, RMSF FWHM, and grid size.
-
-## Verify and report
-
-Read `run_summary.json` and `run_manifest.json` first; they record the status, the selection, and the counts. Confirm that the artifacts for that status exist (`burst_sync_rm_summary.csv`, `selected_bursts.csv`, `time_sample_selection.csv`, `leave_one_burst_out.csv`, and `burst_sync_rm.png`) and look at the plot. The tables are written by the same run as the summary, so read them for the report and skip a cross-check of their counts.
-
-A run with eligible components also writes `burst_sync_rm_curves.npz`; completed null trials add `offpulse_null_maxima.npz` and `offpulse_pool_indices.npz`. A `no_eligible_components` result contains status summaries, selection tables, and an explanatory plot, with `artifacts.curves` set to null. Expect the artifact set that matches the status.
-
-- `robust_both_methods` records empirical p-values at or below 0.01 for both methods and peak agreement within one RMSF in the summary's primary window.
-- `marginal_both_methods` records consistent peaks with both p-values at or below 0.05.
-- One-method detections and `both_methods_peak_disagreement` retain their recorded method and peak limitations.
-- `no_robust_detection` describes the completed tests under the declared settings.
-- `null_not_run` records missing null calibration.
-- `no_eligible_components` records that selection retained no usable components; inspect the reasons and original NPOL before interpretation.
-
-`both_methods` identifies the two statistics in a status name. Read the full status for detection and peak-agreement outcomes, and report contributing-component counts separately. Interpret leave-one-component-out stability when enough components remain; a header-only leave-one-out table is expected when every selected sample comes from one component.
+When only one component contributes all selected samples, `leave_one_burst_out.csv` is header-only by design.

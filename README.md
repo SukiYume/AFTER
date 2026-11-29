@@ -6,7 +6,7 @@
 
 From confirmed burst TOAs to calibrated, reviewable FAST FRB measurements
 
-[![AFTER](https://img.shields.io/badge/FAST%20FRB-AFTER-1f6feb)](https://github.com/SukiYume/AFTER) [![GitHub Stars](https://img.shields.io/github/stars/SukiYume/AFTER.svg?label=Stars&logo=github)](https://github.com/SukiYume/AFTER) [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Codex Skill](https://img.shields.io/badge/Codex%20Skill-included-2ea44f)](skills/fast-frb-observation-processing/SKILL.md) [![Related](https://img.shields.io/badge/Search-DRAFTS-da282a)](https://github.com/SukiYume/DRAFTS)
+[![AFTER](https://img.shields.io/badge/FAST%20FRB-AFTER-1f6feb)](https://github.com/SukiYume/AFTER) [![GitHub Stars](https://img.shields.io/github/stars/SukiYume/AFTER.svg?label=Stars&logo=github)](https://github.com/SukiYume/AFTER) [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Agent Skill](https://img.shields.io/badge/Agent%20Skill-included-2ea44f)](skills/fast-frb-observation-processing/SKILL.md) [![Related](https://img.shields.io/badge/Search-DRAFTS-da282a)](https://github.com/SukiYume/DRAFTS)
 
 [Overview](#overview) · [Agent setup](#agent-one-prompt-setup) · [Installation](#installation) · [Workflow](#after-workflow) · [Quick start](#quick-start) · [Batch inputs](#batch-inputs-and-options) · [Data contracts](#data-contracts) · [简体中文](README.zh-CN.md)
 
@@ -94,9 +94,9 @@ python -m after.burst_sync_rm --help
 python -m after.burst_dashboard --help
 ```
 
-### Install the Codex skill
+### Install the agent skill
 
-Codex discovers user skills under `~/.agents/skills`, as described in the [official customization guide](https://learn.chatgpt.com/docs/customization/overview). From the AFTER repository root, copy the complete skill directory, including its references and agent configuration.
+Coding agents that follow the `~/.agents/skills` convention (such as Codex and Antigravity) discover user skills under that directory. From the AFTER repository root, copy the complete skill directory, including its references, scripts, and agent configuration.
 
 Bash:
 
@@ -123,7 +123,7 @@ Test-Path (Join-Path $afterSkillRoot "fast-frb-observation-processing\agents\ope
 
 On Bash, add `export DATA_PROCESSING_ROOT="/absolute/path/to/AFTER"` to the shell profile to preserve it for later sessions. This variable helps the agent locate the checkout; AFTER resolves bundled assets from its source location.
 
-Start a new Codex task to discover the installed skill. During installation, the agent can read the copied `SKILL.md` directly and complete validation. Restart the Codex app or CLI to inherit a newly persisted `DATA_PROCESSING_ROOT` from the operating system.
+Start a new agent session to discover the installed skill. During installation, the agent can read the copied `SKILL.md` directly and complete validation. Restart the app or CLI to inherit a newly persisted `DATA_PROCESSING_ROOT` from the operating system.
 
 ## AFTER workflow
 
@@ -176,7 +176,7 @@ python batch_processing/batch_cut_burst_data.py \
 
 This creates `<output-root>/<date>/` with cut H5, the first matching beam FITS for calibration, and `obs_info.json`. The batch default is `65536` samples. For a single observation, edit the configuration block at the bottom of `after/cut_burst_data.py`, whose default cut length is `4096`, then run `python cut_burst_data.py`.
 
-For search figures whose names end in `-<seconds>.jpg`, `skills/fast-frb-observation-processing/scripts/collect_toas.py <figure directory> <toa-list> --tbin <TBIN> --segment-length <samples>` writes the TOA list, one line per figure with the figure name after the TOA. It also lists adjacent TOAs closer than one cut window, `segment_length * TBIN` (`201.33 ms` for `4096` samples at `49.152 us`). Cuts centered on such a pair overlap, so the same burst can appear in two files; edit those lines before cutting, for example by cutting both signals around one TOA or by placing their cuts with `start_sample`.
+For search figures whose names end in `-<seconds>.jpg` or `-<seconds>.png`, run `python skills/fast-frb-observation-processing/scripts/collect_toas.py <figure directory> <toa-list> --tbin <TBIN> --segment-length <samples>` to extract TOAs rounded to two decimal places and flag adjacent TOAs closer than one cut window (`segment_length * TBIN`, e.g., `201.33 ms` for `4096` samples at `49.152 us`). Edit the close lines before cutting (for example by merging nearby signals around one TOA or placing adjacent cuts with `start_sample`), then run `python skills/fast-frb-observation-processing/scripts/collect_toas.py --check <toa-or-burst-file> --tbin <TBIN> --segment-length <samples>` to confirm no overlapping cuts remain.
 
 ### 2. Calibrate
 
@@ -206,20 +206,15 @@ For a single observation, edit `BURST_DIR`, `OUTPUT_DIR`, RA/DEC, `NOISE_PERIOD_
 
 ### 3. Detect and review burst regions
 
-Run automatic detection for the selected observation:
+Run semi-automatic detection (the CLI default) to inspect YOLO proposals interactively and accept or redraw burst boxes:
 
 ```bash
-python -m after.burst_detect \
-  --mode auto \
-  --cal-dir /path/to/after_runs/calibrated/FRBXXXX/YYYYMMDD \
-  --model-path models/best_model_yolo11n_ema.pth \
-  --model-name yolo11n \
-  --output-dir /path/to/after_runs/detections/FRBXXXX/YYYYMMDD
+python -m after.burst_detect --mode semi-auto --cal-dir /path/to/after_runs/calibrated/FRBXXXX/YYYYMMDD --model-path models/best_model_yolo11n_ema.pth --output-dir /path/to/after_runs/detections/FRBXXXX/YYYYMMDD
 ```
 
-Inspect `plots/*_det.png` under the detection output directory. To revise selected files, remove their relative-path keys from `detections.json` and rerun the same command with `--mode semi-auto`, preserving all other settings. `semi-auto` is also the default when `--mode` is omitted; `--mode manual` provides manual labeling.
+Use `--mode auto` for unattended detection (review `plots/*_det.png` afterward) or `--mode manual` for manual labeling. To revise specific files later without reprocessing the rest, remove their keys from `detections.json` with `skills/fast-frb-observation-processing/scripts/drop_detection_keys.py` and rerun the `semi-auto` command above.
 
-In the review window, `x` records an intentionally empty burst list. `q` or `Esc` saves completed progress and leaves the current file pending. A matching quicklook JPG beside the H5, such as `name.jpg` for `name_cal.h5`, appears as a read-only reference panel. The [detection record contract](#detection-records) explains labels, RFI masks, and resume behavior.
+In the review window, `Enter` (or closing the window) accepts the current boxes, left-drag redraws (clearing model boxes on the first drag), right-click undoes the latest manual box, `x` records an intentionally empty burst list, and `q` or `Esc` saves completed progress and leaves the current file pending. A matching quicklook JPG beside the H5 (`name.jpg` for `name_cal.h5`) appears as a read-only reference panel. The [detection record contract](#detection-records) explains labels, RFI masks, and resume behavior.
 
 ### 4. Analyze physical properties
 

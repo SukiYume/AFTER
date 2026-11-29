@@ -21,7 +21,6 @@ import numpy as np
 import pandas as pd
 
 import matplotlib
-
 matplotlib.use("Agg")  # 无界面后端，服务器和批处理环境也能出图
 import matplotlib.pyplot as plt
 import seaborn as sns  # 只用它的 whitegrid 主题提供基础网格
@@ -490,7 +489,9 @@ def plot_histogram_panel(ax, df, col, title, color, logx=False):
             add_no_data(ax)
             return
         n_bins = min(24, max(6, int(np.sqrt(len(vals)))))
-        bins   = np.logspace(np.log10(vals.min()), np.log10(vals.max()), n_bins + 1)
+        lo, hi = float(vals.min()), float(vals.max())
+        if lo == hi: lo, hi = lo * 0.8, hi * 1.25  # 单值或全相等时展宽分箱范围，避免 logspace 退化
+        bins = np.logspace(np.log10(lo), np.log10(hi), n_bins + 1)
     else:
         bins = min(20, max(6, int(np.sqrt(len(vals)))))
     draw_hist(ax, vals, color, bins=bins, logx=logx)
@@ -533,7 +534,9 @@ def plot_waiting_time(df):
         return figure_to_data_uri(fig)
 
     n_bins = min(28, max(6, int(np.sqrt(dt.size) * 1.5)))
-    bins   = np.logspace(np.log10(dt.min()), np.log10(dt.max()), n_bins + 1)
+    lo, hi = float(dt.min()), float(dt.max())
+    if lo == hi: lo, hi = lo * 0.8, hi * 1.25  # 单间隔或全相等时展宽分箱范围，避免 logspace 退化
+    bins = np.logspace(np.log10(lo), np.log10(hi), n_bins + 1)
     draw_hist(ax, dt, PALETTE["blue"], bins=bins, logx=True, median=True, median_color=PALETTE["gold"], median_label="中位数 {med:.1f} s")
     ax.set_title("Waiting time 分布")
     ax.set_xlabel("相邻 burst 间隔 (s)")
@@ -728,7 +731,7 @@ def build_cards(df, overview, snr_threshold, dm_err_threshold):
         rate_text = "—"
 
     fluence_bw = fluence_bandwidth_jy_ms_ghz(df)
-    if fluence_bw:
+    if fluence_bw is not None:
         energy_val  = fmt_value(fluence_bw, 2, " Jy ms GHz")
         energy_note = "sum(fluence x bandwidth_GHz)"
     else:
@@ -1189,7 +1192,7 @@ def build_html(df, csv_path, output_path, analysis_dir, metadata, args):
         {strip}
         <div class="strip-legend">
           <span>+0 min</span>
-          <span class="strip-note">每条竖线 = 一个 burst · 高度 ∝ S/N · 峰值 S/N {escape(peak_snr_txt)} @ +{escape(peak_t_txt)} min</span>
+          <span class="strip-note">每条竖线 = 一个 burst · 高度 ∝ √(S/N) · 峰值 S/N {escape(peak_snr_txt)} @ +{escape(peak_t_txt)} min</span>
           <span>+{escape(fmt_value(overview["span_min"], 1))} min</span>
         </div>
       </div>"""

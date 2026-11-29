@@ -162,7 +162,7 @@ def calc_burst_properties(stokes_I, freq, time_reso, file_mjd, burst_region, noi
 
     # 7. 高斯拟合：框内每个通道减去自己的背景均值，沿频率积分得到时间轮廓，沿时间积分得到频谱
     background        = finite_mean(data[noise_mask], axis=0)
-    gaussian_selected = selected & np.isfinite(background) & np.isfinite(freq) & np.all(np.isfinite(data[ts:te]), axis=0)
+    gaussian_selected = selected & np.isfinite(background) & np.all(np.isfinite(data[ts:te]), axis=0)
     component         = data[ts:te, gaussian_selected] - background[gaussian_selected]
     width_gauss       = width_gauss_err = bandwidth_gauss = bandwidth_gauss_err = np.nan
     if np.any(gaussian_selected):
@@ -175,7 +175,7 @@ def calc_burst_properties(stokes_I, freq, time_reso, file_mjd, burst_region, noi
         "properties_error_reason" : "",
         "valid_channel_count"     : valid_channel_count,
         "noise_sample_count"      : noise_sample_count,
-        "toa_mjd"                 : toa_mjd,
+        "toa_mjd"                 : float(toa_mjd),
         "flux_peak"               : float(flux_peak),
         "flux_err"                : float(flux_err),
         "flux_err_sys"            : float(flux_err_sys),

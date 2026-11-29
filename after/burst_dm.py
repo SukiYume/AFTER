@@ -129,7 +129,6 @@ def dm_phase_search(stokes_I_2d, freq, time_reso, dm_zero, dm_range=10.0, dm_ste
     dm_curve[low_snr]             = dm_curve[low_snr] / 1e6
     weight                        = snr_curve.copy()
     weight[low_snr]               = 1 / 1e6
-    weight                        = weight / np.sum(weight)
 
     # 3. 拟合范围：曲线高于峰值一半的点，不足 5 个时依次放宽到四分之一、十分之一；以这些点的中心向两侧各取一个跨度
     heavy = np.flatnonzero(dm_curve > 0.5 * dm_curve.max())
@@ -168,6 +167,7 @@ def analyze_dm(stokes_I, freq, time_reso, dm_zero, burst_region, output_dir, bur
         plt.plot(dm_list, dm_curve, color="royalblue", alpha=0.7)
         plt.axvline(dm_best, color="red", ls="--", alpha=0.7, label=f"DM={dm_best:.3f}$\\pm${dm_err:.3f}")
         plt.axvspan(dm_best - dm_err, dm_best + dm_err, alpha=0.1, color="red")
+        plt.xlim(dm_list[0], dm_list[-1])  # 窄带爆发的 dm_err 可能远大于搜索范围，锁定横轴以免曲线被压成一条竖线
         plt.xlabel("DM (pc cm$^{-3}$)")
         plt.ylabel("Coherent Power (a.u.)")
         plt.legend()
