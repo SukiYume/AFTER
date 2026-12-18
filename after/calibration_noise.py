@@ -281,19 +281,32 @@ def plot_noise_cal_diagnostic(fold, output, science_band_mhz=DEFAULT_SCIENCE_BAN
     fig.suptitle(f"FAST Noise-Cal Fold Diagnostic — {label.group(1) if label else fold['source_path'].stem}", fontsize=19, fontweight="bold", y=0.985)
 
     # 2. A、B：原始四路和 Stokes 的折叠方波
-    plot_fold_profile(axes[0, 0], fold_data, fold_data["normalized_native"], (("AA", BLUE), ("BB", ORANGE), ("2 Re(AB*)", GREEN), ("2 Im(AB*)", MAGENTA)), "A  Native coherency square waves", 2, start_phase, stop_phase)
-    plot_fold_profile(axes[0, 1], fold_data, fold_data["normalized_stokes"], (("I", BLACK), ("Q", BLUE), ("U", ORANGE), ("V", GREEN)), "B  PSRCHIVE-equivalent Stokes fold", 4, start_phase, stop_phase)
+    plot_fold_profile(
+        axes[0, 0], fold_data, fold_data["normalized_native"],
+        (("AA", BLUE), ("BB", ORANGE), ("2 Re(AB*)", GREEN), ("2 Im(AB*)", MAGENTA)),
+        "A  Native coherency square waves", 2, start_phase, stop_phase,
+    )
+    plot_fold_profile(
+        axes[0, 1], fold_data, fold_data["normalized_stokes"],
+        (("I", BLACK), ("Q", BLUE), ("U", ORANGE), ("V", GREEN)),
+        "B  PSRCHIVE-equivalent Stokes fold", 4, start_phase, stop_phase,
+    )
 
     # 3. C：各时间块的方波相位和幅度是否稳定
     ax     = axes[1, 0]
     nblock = fold_data["normalized_block_i"].shape[0]
-    image  = ax.imshow(fold_data["normalized_block_i"], origin="lower", aspect="auto", extent=(0.0, 1.0, -0.5, nblock - 0.5), interpolation="nearest", cmap="cividis", vmin=-0.05, vmax=1.05)
+    image  = ax.imshow(
+        fold_data["normalized_block_i"], origin="lower", aspect="auto", extent=(0.0, 1.0, -0.5, nblock - 0.5),
+        interpolation="nearest", cmap="cividis", vmin=-0.05, vmax=1.05,
+    )
     for transition in (start_phase, stop_phase):
         ax.axvline(transition, color="white", lw=1.0, ls="--", alpha=0.9)
     ax.set(title=f"C  Phase alignment over {nblock} time blocks", xlabel="Fold phase", ylabel="Time block")
     ax.text(
         0.98, 0.05,
-        f"start bins {fold_data['block_start_min']}–{fold_data['block_start_max']}\nΔI CV {fold_data['step_cv_percent']:.3f}%\nmin corr {fold_data['minimum_correlation']:.6f}",
+        f"start bins {fold_data['block_start_min']}–{fold_data['block_start_max']}\n"
+        f"ΔI CV {fold_data['step_cv_percent']:.3f}%\n"
+        f"min corr {fold_data['minimum_correlation']:.6f}",
         transform=ax.transAxes, ha="right", va="bottom", fontsize=9.5, color="white",
         bbox={"boxstyle": "round,pad=0.35", "facecolor": "black", "alpha": 0.55, "edgecolor": "none"},
     )
@@ -308,7 +321,11 @@ def plot_noise_cal_diagnostic(fold, output, science_band_mhz=DEFAULT_SCIENCE_BAN
     ax.scatter(frequency[phase_valid], sin_raw[phase_valid], s=3, alpha=0.06, color=GREEN, rasterized=True)
     line_cos = ax.plot(frequency, cos_smooth, color=ORANGE, lw=1.55, label="U/C = cos φ")[0]
     line_sin = ax.plot(frequency, sin_smooth, color=GREEN, lw=1.55, label="V/C = sin φ")[0]
-    ax.set(title="D  Noise-cal cross-hand phase from Stokes U/V", xlabel="Frequency (MHz)", ylabel="Normalized cross-hand components", xlim=band_data["plotted_band"], ylim=(-1.08, 1.35))
+    ax.set(
+        title="D  Noise-cal cross-hand phase from Stokes U/V",
+        xlabel="Frequency (MHz)", ylabel="Normalized cross-hand components",
+        xlim=band_data["plotted_band"], ylim=(-1.08, 1.35),
+    )
     ax.axhline(0.0, color="#777777", lw=0.8, ls="--")
     ax.grid(alpha=0.18)
     ax2 = ax.twinx()
@@ -316,7 +333,11 @@ def plot_noise_cal_diagnostic(fold, output, science_band_mhz=DEFAULT_SCIENCE_BAN
     line_phase = ax2.plot(frequency, band_data["phase_smooth"], color=BLACK, lw=1.25, label="φ = atan2(V, U)")[0]
     ax2.set_ylim(-185.0, 225.0)
     ax2.set_ylabel("Cross-hand phase φ (deg)")
-    ax.legend([line_cos, line_sin, line_phase], [str(line_cos.get_label()), str(line_sin.get_label()), str(line_phase.get_label())], ncol=3, frameon=False, loc="upper center")
+    ax.legend(
+        [line_cos, line_sin, line_phase],
+        [str(line_cos.get_label()), str(line_sin.get_label()), str(line_phase.get_label())],
+        ncol=3, frameon=False, loc="upper center",
+    )
     ax.text(
         0.02, 0.05,
         f"φ({PHASE_REFERENCE_MHZ:.0f} MHz) = {band_data['phase_at_reference_deg']:.1f}°\nτdiff = {band_data['differential_delay_ns']:.2f} ns",
@@ -338,7 +359,11 @@ def plot_noise_cal_diagnostic(fold, output, science_band_mhz=DEFAULT_SCIENCE_BAN
     ax = axes[2, 1]
     ax.scatter(frequency[valid], band_data["gain_raw"][valid], s=3, alpha=0.08, color=BLUE, rasterized=True)
     line_gain = ax.plot(frequency, band_data["gain_smooth"], color=BLUE, lw=1.6, label="Differential gain")[0]
-    ax.set(title="F  Single-axis amplitude observables", xlabel="Frequency (MHz)", ylabel="10 log10(ΔAA/ΔBB) (dB)", xlim=band_data["plotted_band"], ylim=robust_limits(band_data["gain_raw"][valid], 0.5, 99.5, 0.10))
+    ax.set(
+        title="F  Single-axis amplitude observables",
+        xlabel="Frequency (MHz)", ylabel="10 log10(ΔAA/ΔBB) (dB)",
+        xlim=band_data["plotted_band"], ylim=robust_limits(band_data["gain_raw"][valid], 0.5, 99.5, 0.10),
+    )
     ax.grid(alpha=0.18)
     ax2 = ax.twinx()
     ax2.scatter(frequency[valid], band_data["polarized_fraction_raw"][valid], s=3, alpha=0.06, color=GREEN, rasterized=True)
@@ -352,7 +377,11 @@ def plot_noise_cal_diagnostic(fold, output, science_band_mhz=DEFAULT_SCIENCE_BAN
     # 7. 保存：临时文件名带进程号，多进程写同一目录不冲突；异常时清理图窗和临时文件
     output    = Path(output)
     temporary = output.with_name(f".{output.stem}.{os.getpid()}.tmp.png")
-    fig.text(0.5, 0.012, "Input products: AABBCRCI.  D: C = sqrt(U²+V²), cos φ = U/C, sin φ = V/C, φ = atan2(V,U).  Leakage terms are outside this diagnostic.", ha="center", va="bottom", fontsize=9.3, color="#444444")
+    fig.text(
+        0.5, 0.012,
+        "Input products: AABBCRCI.  D: C = sqrt(U²+V²), cos φ = U/C, sin φ = V/C, φ = atan2(V,U).  Leakage terms are outside this diagnostic.",
+        ha="center", va="bottom", fontsize=9.3, color="#444444",
+    )
     fig.tight_layout(rect=(0.025, 0.035, 0.985, 0.965), h_pad=2.0, w_pad=1.6)
     output.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -372,17 +401,26 @@ def plot_noise_cal_diagnostic(fold, output, science_band_mhz=DEFAULT_SCIENCE_BAN
 #   make_diagnostic  : False 时只折叠不画图
 #   science_band_mhz : 诊断图使用的科学频段，MHz
 #   noise_period_s   : 噪声管的名义总周期，s
-def fold_noise_cal(cal_fits_path, diagnostic_dir=None, diagnostic_path=None, make_diagnostic=True, science_band_mhz=DEFAULT_SCIENCE_BAND_MHZ, noise_period_s=DEFAULT_NOISE_PERIOD_S):
+def fold_noise_cal(
+    cal_fits_path, diagnostic_dir=None, diagnostic_path=None, make_diagnostic=True,
+    science_band_mhz=DEFAULT_SCIENCE_BAND_MHZ, noise_period_s=DEFAULT_NOISE_PERIOD_S,
+):
 
     fold = compute_noise_cal_fold(cal_fits_path, noise_period_s)
     if make_diagnostic and fold["noise_cal"].shape[0] == 4:
         source = fold["source_path"]
-        if diagnostic_path is None: diagnostic_path = (Path(diagnostic_dir).expanduser() if diagnostic_dir is not None else source.parent) / f"{source.stem}_noise_cal_diagnostic.png"
+        if diagnostic_path is None:
+            diagnostic_path = (Path(diagnostic_dir).expanduser() if diagnostic_dir is not None else source.parent) / f"{source.stem}_noise_cal_diagnostic.png"
         output  = Path(diagnostic_path).expanduser().resolve()
         if output.suffix.lower() != ".png": output = output.with_suffix(".png")
         step_cv = plot_noise_cal_diagnostic(fold, output, science_band_mhz)
         nbin    = fold["on_mask"].size
-        print(f"  [noise-cal] diagnostic: {output} (period={noise_period_s:g}s/{fold['period_samples']} samples, periods={fold['n_periods']}, phase={fold['on_start_bin'] / nbin:.4f}/{fold['on_stop_bin'] / nbin:.4f}, duty={100.0 * np.count_nonzero(fold['on_mask']) / nbin:.2f}%, ΔI CV={step_cv:.3f}%)")
+        print(
+            f"  [noise-cal] diagnostic: {output} "
+            f"(period={noise_period_s:g}s/{fold['period_samples']} samples, periods={fold['n_periods']}, "
+            f"phase={fold['on_start_bin'] / nbin:.4f}/{fold['on_stop_bin'] / nbin:.4f}, "
+            f"duty={100.0 * np.count_nonzero(fold['on_mask']) / nbin:.2f}%, ΔI CV={step_cv:.3f}%)"
+        )
     elif make_diagnostic:
         print("  [noise-cal] diagnostic skipped: NPOL=2 只有 AA/BB，流量定标可用，但四路偏振诊断不可用")
 

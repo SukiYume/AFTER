@@ -162,7 +162,8 @@ def analyze_dm(stokes_I, freq, time_reso, dm_zero, burst_region, output_dir, bur
     dm_data = np.nan_to_num(stokes_I[max(0, ts - pad) : min(stokes_I.shape[0], te + pad)].copy(), nan=0.0)
     try:
         dm_best, dm_err, dm_list, dm_curve = dm_phase_search(dm_data, freq, time_reso, dm_zero, dm_range=dm_range, dm_step=dm_step, snr_threshold=snr_threshold)
-        if not (np.isfinite(dm_best) and np.isfinite(dm_err)): raise ValueError(f"DM search returned non-finite values: dm={dm_best}, dm_err={dm_err}")  # 这条信息会写进结果表的 dm_error_reason 列
+        if not (np.isfinite(dm_best) and np.isfinite(dm_err)):
+            raise ValueError(f"DM search returned non-finite values: dm={dm_best}, dm_err={dm_err}")  # 这条信息会写进结果表的 dm_error_reason 列
         plt.figure(figsize=(5, 4))
         plt.plot(dm_list, dm_curve, color="royalblue", alpha=0.7)
         plt.axvline(dm_best, color="red", ls="--", alpha=0.7, label=f"DM={dm_best:.3f}$\\pm${dm_err:.3f}")

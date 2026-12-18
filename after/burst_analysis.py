@@ -77,7 +77,11 @@ def invalid_analysis_row(h5_path, index, freq, reason, polarization_available, r
         "file_name": os.path.basename(h5_path), "burst_idx": index,
         **(invalid_properties(reason) if props is None else props),
         "dm": np.nan, "dm_err": np.nan, "dm_status": "invalid", "dm_error_reason": reason,
-        **empty_pol_result(freq, "invalid" if polarization_available else "unavailable", reason if polarization_available else NO_POLARIZATION_REASON, rm_min, rm_max),
+        **empty_pol_result(
+            freq, "invalid" if polarization_available else "unavailable",
+            reason if polarization_available else NO_POLARIZATION_REASON,
+            rm_min, rm_max,
+        ),
     }
 
 
@@ -129,7 +133,8 @@ def estimate_background(iquv, noise_mask, smooth_fraction=0.05):
     for stokes in range(data.shape[0]):
         for channel in range(data.shape[2]):
             selected = valid[stokes, :, channel]
-            if np.any(selected): background[stokes, :, channel] = center[stokes, 0, channel] + np.interp(time_index, time_index[selected], smooth[stokes, selected, channel])
+            if np.any(selected):
+                background[stokes, :, channel] = center[stokes, 0, channel] + np.interp(time_index, time_index[selected], smooth[stokes, selected, channel])
     background += np.nanmean((data - background)[:, noise, :], axis=1, keepdims=True)  # 对齐零点，让脉冲外残差的均值为 0
 
     return background
@@ -150,7 +155,10 @@ def plot_dynamic_spectrum(stokes_I, freq, time_reso, burst_regions, save_path):
         ax0.axvspan(r["time_start"] * time_reso * 1e3, r["time_end"] * time_reso * 1e3, alpha=0.2, color="steelblue")
     ax1        = fig.add_subplot(gs[1:, 0])
     vmin, vmax = np.nanpercentile(stokes_I, [2, 98])
-    ax1.imshow(stokes_I.T, aspect="auto", origin="lower", cmap="mako", vmin=vmin, vmax=vmax, extent=(float(time_ms[0]), float(time_ms[-1]), float(freq[0]), float(freq[-1])))
+    ax1.imshow(
+        stokes_I.T, aspect="auto", origin="lower", cmap="mako", vmin=vmin, vmax=vmax,
+        extent=(float(time_ms[0]), float(time_ms[-1]), float(freq[0]), float(freq[-1])),
+    )
     ax1.set_xlabel("Time (ms)")
     ax1.set_ylabel("Frequency (MHz)")
     plt.savefig(save_path, dpi=200, bbox_inches="tight")
@@ -171,7 +179,11 @@ def select_strong_time_samples(stokes_I, freq_index, noise_mask, burst_region, p
     mask  = np.zeros(nsamp, dtype=bool)
     ts    = max(0, min(nsamp, int(burst_region["time_start"])))
     te    = max(0, min(nsamp, int(burst_region["time_end"])))
-    if te <= ts or not np.any(freq_index): return mask, {"peak_sample": ts, "peak_snr": 0.0, "noise_sigma": np.nan, "threshold": np.nan, "sample_count": 0}  # 没有可用的时段或通道时返回空的时间门
+    if te <= ts or not np.any(freq_index):
+        return mask, {
+            "peak_sample": ts, "peak_snr": 0.0,
+            "noise_sigma": np.nan, "threshold": np.nan, "sample_count": 0,
+        }  # 没有可用的时段或通道时返回空的时间门
 
     # 轮廓减去噪声均值后用三点三角核轻微平滑，保留同时高于主峰比例和噪声阈值的采样点；一个都没有时只留峰值
     profile                   = np.nanmean(stokes_I[:, freq_index], axis=1)
@@ -183,7 +195,10 @@ def select_strong_time_samples(stokes_I, freq_index, noise_mask, burst_region, p
     mask[ts:te]               = region_smooth >= threshold
     if not np.any(mask): mask[peak_sample] = True
 
-    return mask, {"peak_sample": peak_sample, "peak_snr": peak_value / noise_sigma, "noise_sigma": noise_sigma, "threshold": threshold, "sample_count": int(np.count_nonzero(mask))}
+    return mask, {
+        "peak_sample": peak_sample, "peak_snr": peak_value / noise_sigma,
+        "noise_sigma": noise_sigma, "threshold": threshold, "sample_count": int(np.count_nonzero(mask)),
+    }
 
 
 # 把布尔数组换成左闭右开的连续 True 区间列表 [(start, end)]
@@ -212,7 +227,10 @@ def plot_rm_selection(stokes_I, freq, time_reso, burst_region, rm_time_mask, rm_
     ax1        = fig.add_subplot(gs[1:, 0])
     finite     = stokes_I[np.isfinite(stokes_I)]
     vmin, vmax = np.nanpercentile(finite, [2, 98]) if finite.size else (0.0, 1.0)
-    ax1.imshow(stokes_I.T, aspect="auto", origin="lower", cmap="mako", vmin=vmin, vmax=vmax, extent=(float(time_ms[0]), float(time_ms[-1]), float(freq[0]), float(freq[-1])))
+    ax1.imshow(
+        stokes_I.T, aspect="auto", origin="lower", cmap="mako", vmin=vmin, vmax=vmax,
+        extent=(float(time_ms[0]), float(time_ms[-1]), float(freq[0]), float(freq[-1])),
+    )
     for start, end in true_runs(rm_time_mask):
         ax1.axvspan(start * time_reso * 1e3, end * time_reso * 1e3, color="limegreen", alpha=0.22)
     ax1.set_xlabel("Time (ms)")
@@ -237,7 +255,15 @@ def plot_rm_selection(stokes_I, freq, time_reso, burst_region, rm_time_mask, rm_
 #   target_down_time         : 相对原始数据的目标时间下采样倍率，必须是 H5 已存倍率的整数倍；None 表示用 H5 的分辨率
 #   target_down_freq         : 相对原始数据的目标频率下采样倍率，要求同上
 #   baseline_smooth_fraction : 背景高斯平滑的 sigma 占总时长的比例
-def analyze_one_file(cal_h5_path, output_dir, rfi_fft=False, rfi_channel_only=True, rfi_channel_sigma=6.0, rfi_channel_window=31, rfi_channel_grow=1, dm_range=10.0, dm_step=0.1, dm_snr_threshold=5.0, rm_min=-50000, rm_max=50000, rm_peak_fraction=0.5, rm_min_time_snr=5.0, rm_freq_min=None, rm_freq_max=None, strongest_burst_only=False, n_boot=200, rng=None, target_down_time=None, target_down_freq=None, baseline_smooth_fraction=0.05):
+def analyze_one_file(
+    cal_h5_path, output_dir,
+    rfi_fft=False, rfi_channel_only=True, rfi_channel_sigma=6.0, rfi_channel_window=31, rfi_channel_grow=1,
+    dm_range=10.0, dm_step=0.1, dm_snr_threshold=5.0,
+    rm_min=-50000, rm_max=50000, rm_peak_fraction=0.5, rm_min_time_snr=5.0,
+    rm_freq_min=None, rm_freq_max=None,
+    strongest_burst_only=False, n_boot=200, rng=None,
+    target_down_time=None, target_down_freq=None, baseline_smooth_fraction=0.05,
+):
 
     # 1. 读入数据和标注。通道掩码只读一维的；手工恢复过标注的 H5 可以没有检测阶段的 burst_rfi_channel
     basename  = os.path.splitext(os.path.basename(cal_h5_path))[0]
@@ -265,15 +291,25 @@ def analyze_one_file(cal_h5_path, output_dir, rfi_fft=False, rfi_channel_only=Tr
 
     # 标注可能是手工恢复的：边界必须是整数，并且落在当前 H5 的范围内，否则说明标注与这个 H5 不匹配
     for region in burst_regions:
-        if not isinstance(region, dict) or any(not isinstance(region.get(key), int) or isinstance(region.get(key), bool) for key in ("time_start", "time_end", "freq_start", "freq_end")): raise ValueError(f"{basename}: 检测区域必须包含整数采样及通道边界")
-        if not (0 <= region["time_start"] < region["time_end"] <= iquv.shape[1] and 0 <= region["freq_start"] < region["freq_end"] <= iquv.shape[2]): raise ValueError(f"{basename}: 检测区域为空或越界，需复核标注与当前 H5")
+        if not isinstance(region, dict) or any(
+            not isinstance(region.get(key), int) or isinstance(region.get(key), bool)
+            for key in ("time_start", "time_end", "freq_start", "freq_end")
+        ):
+            raise ValueError(f"{basename}: 检测区域必须包含整数采样及通道边界")
+        if not (
+            0 <= region["time_start"] < region["time_end"] <= iquv.shape[1]
+            and 0 <= region["freq_start"] < region["freq_end"] <= iquv.shape[2]
+        ):
+            raise ValueError(f"{basename}: 检测区域为空或越界，需复核标注与当前 H5")
 
     # 2. 额外下采样：在 H5 已有的分辨率上再合并，区域边界和 time_reso 同步换算（起点向下取整，终点向上取整）
     saved_dt, saved_df = int(attrs["down_time"]), int(attrs["down_freq"])
     tgt_dt             = saved_dt if target_down_time is None else int(target_down_time)
     tgt_df             = saved_df if target_down_freq is None else int(target_down_freq)
-    if tgt_dt < saved_dt or tgt_df < saved_df: raise ValueError(f"target_down_time/freq=({tgt_dt},{tgt_df}) 小于 _cal.h5 已存的 ({saved_dt},{saved_df}); 请重做 calibration 降低保存倍率")
-    if tgt_dt % saved_dt != 0 or tgt_df % saved_df != 0: raise ValueError(f"target_down_time/freq=({tgt_dt},{tgt_df}) 必须能被 _cal.h5 已存的 ({saved_dt},{saved_df}) 整除")
+    if tgt_dt < saved_dt or tgt_df < saved_df:
+        raise ValueError(f"target_down_time/freq=({tgt_dt},{tgt_df}) 小于 _cal.h5 已存的 ({saved_dt},{saved_df}); 请重做 calibration 降低保存倍率")
+    if tgt_dt % saved_dt != 0 or tgt_df % saved_df != 0:
+        raise ValueError(f"target_down_time/freq=({tgt_dt},{tgt_df}) 必须能被 _cal.h5 已存的 ({saved_dt},{saved_df}) 整除")
     extra_dt, extra_df = tgt_dt // saved_dt, tgt_df // saved_df
     if extra_dt > 1 or extra_df > 1: print(f"  [{basename}] 额外下采样 (extra_dt={extra_dt}, extra_df={extra_df})")
     if extra_dt > 1:
@@ -302,7 +338,14 @@ def analyze_one_file(cal_h5_path, output_dir, rfi_fft=False, rfi_channel_only=Tr
     if np.count_nonzero(noise_mask) < 2:
         reason = "已接受的爆发区域之外，背景采样点少于 2"
         print(f"  [{basename}] 数据无效: {reason}")
-        return [invalid_analysis_row(cal_h5_path, i, freq, reason, polarization_available, rm_min, rm_max, invalid_properties(reason, noise_sample_count=np.count_nonzero(noise_mask))) for i in range(len(burst_regions))]
+        return [
+            invalid_analysis_row(
+                cal_h5_path, i, freq, reason,
+                polarization_available, rm_min, rm_max,
+                invalid_properties(reason, noise_sample_count=np.count_nonzero(noise_mask)),
+            )
+            for i in range(len(burst_regions))
+        ]
 
     # 4. 减背景。先减背景再找 RFI，通道之间固定的基线结构就不会影响 RFI 通道的判断
     baseline = estimate_background(iquv, noise_mask, baseline_smooth_fraction)
@@ -317,7 +360,13 @@ def analyze_one_file(cal_h5_path, output_dir, rfi_fft=False, rfi_channel_only=Tr
     rfi_mask                  = np.zeros_like(pixel_masks[0], dtype=bool)
     if not rfi_channel_only: rfi_mask |= np.logical_or.reduce(pixel_masks)
     rfi_mask[:, rfi_channel]  = True
-    print(f"  [{basename}] RFI 模式: {'仅通道级' if rfi_channel_only else '通道级 + 像素级'}; 坏通道 {np.count_nonzero(rfi_channel)}/{rfi_channel.size} (cal={np.count_nonzero(stored_cal_channel)}, detect={np.count_nonzero(stored_burst_channel)}, 重算={np.count_nonzero(recalculated_channel)}, 增强={np.count_nonzero(robust_channel)}), 总掩码像素 {np.count_nonzero(rfi_mask)}/{rfi_mask.size}")
+    print(
+        f"  [{basename}] RFI 模式: {'仅通道级' if rfi_channel_only else '通道级 + 像素级'}; "
+        f"坏通道 {np.count_nonzero(rfi_channel)}/{rfi_channel.size} "
+        f"(cal={np.count_nonzero(stored_cal_channel)}, detect={np.count_nonzero(stored_burst_channel)}, "
+        f"重算={np.count_nonzero(recalculated_channel)}, 增强={np.count_nonzero(robust_channel)}), "
+        f"总掩码像素 {np.count_nonzero(rfi_mask)}/{rfi_mask.size}"
+    )
     pd.DataFrame({
         "channel_index"           : np.arange(freq.size),
         "frequency_mhz"           : freq,
@@ -350,7 +399,13 @@ def analyze_one_file(cal_h5_path, output_dir, rfi_fft=False, rfi_channel_only=Tr
         scored = []
         for original_idx, candidate in indexed_regions:
             candidate_freq = (channel_index >= candidate["freq_start"]) & (channel_index < candidate["freq_end"]) & usable_chan
-            scored.append((select_strong_time_samples(I, candidate_freq, noise_mask, candidate, peak_fraction=rm_peak_fraction, min_snr=rm_min_time_snr)[1]["peak_snr"], original_idx, candidate))
+            scored.append((
+                select_strong_time_samples(
+                    I, candidate_freq, noise_mask, candidate,
+                    peak_fraction=rm_peak_fraction, min_snr=rm_min_time_snr,
+                )[1]["peak_snr"],
+                original_idx, candidate,
+            ))
         _, keep_idx, keep_region = max(scored, key=lambda item: item[0])
         indexed_regions          = [(keep_idx, keep_region)]
         print(f"  [{basename}] strongest-burst-only: 保留爆发 {keep_idx}, 文件内原有 {len(burst_regions)} 个区域")
@@ -364,7 +419,11 @@ def analyze_one_file(cal_h5_path, output_dir, rfi_fft=False, rfi_channel_only=Tr
 
         # 8.1 流量性质：有效通道是检测框内的非 RFI 通道；数据不满足测量条件时留一行带原因的无效结果，后面的测量跳过
         freq_index = (channel_index >= region["freq_start"]) & (channel_index < region["freq_end"]) & usable_chan
-        props      = calc_burst_properties(I, freq, time_reso, file_mjd, region, noise_mask, rfi_mask, freq_index, gain=gain, gain_err=gain_err, n_boot=n_boot, rng=rng)
+        props      = calc_burst_properties(
+            I, freq, time_reso, file_mjd,
+            region, noise_mask, rfi_mask, freq_index,
+            gain=gain, gain_err=gain_err, n_boot=n_boot, rng=rng,
+        )
         if props["properties_status"] != "ok":
             results.append(invalid_analysis_row(cal_h5_path, bi, freq, props["properties_error_reason"], polarization_available, rm_min, rm_max, props))
             print(f"    基本物理量无效: {props['properties_error_reason']}")
@@ -378,10 +437,16 @@ def analyze_one_file(cal_h5_path, output_dir, rfi_fft=False, rfi_channel_only=Tr
             rm_freq_index = freq_index.copy()
             if rm_freq_min is not None: rm_freq_index &= freq >= float(rm_freq_min)
             if rm_freq_max is not None: rm_freq_index &= freq <= float(rm_freq_max)
-            rm_time_mask, rm_time_info = select_strong_time_samples(I, rm_freq_index, noise_mask, region, peak_fraction=rm_peak_fraction, min_snr=rm_min_time_snr)
+            rm_time_mask, rm_time_info = select_strong_time_samples(
+                I, rm_freq_index, noise_mask, region,
+                peak_fraction=rm_peak_fraction, min_snr=rm_min_time_snr,
+            )
         rm_indices = np.flatnonzero(rm_time_mask)
         if polarization_available:
-            print(f"    RM 时间采样: {rm_indices.tolist()} ({rm_indices.size} 点, peak S/N={rm_time_info['peak_snr']:.1f}); 有效频率通道 {np.count_nonzero(rm_freq_index)}")
+            print(
+                f"    RM 时间采样: {rm_indices.tolist()} ({rm_indices.size} 点, peak S/N={rm_time_info['peak_snr']:.1f}); "
+                f"有效频率通道 {np.count_nonzero(rm_freq_index)}"
+            )
             plot_rm_selection(I, freq, time_reso, region, rm_time_mask, rm_freq_index, os.path.join(burst_dir, f"burst{bi}_rm_window.png"))
 
         # 8.3 DM 精化
@@ -395,7 +460,11 @@ def analyze_one_file(cal_h5_path, output_dir, rfi_fft=False, rfi_channel_only=Tr
             pol_out = empty_pol_result(freq, "invalid", "RM 强时间样本为空或有效频率通道少于 2", rm_min, rm_max)
         else:
             try:
-                pol_out, pa_arrays = analyze_pol(I, Q, U, V, freq, time_reso, rm_time_mask, rm_freq_index, noise_mask, burst_dir, bi, rm_min=rm_min, rm_max=rm_max)
+                pol_out, pa_arrays = analyze_pol(
+                    I, Q, U, V, freq, time_reso,
+                    rm_time_mask, rm_freq_index, noise_mask,
+                    burst_dir, bi, rm_min=rm_min, rm_max=rm_max,
+                )
                 pol_out.update({"pol_status": "ok", "pol_error_reason": ""})
             except Exception as e:
                 print(f"    偏振分析失败: {e}")
@@ -432,7 +501,11 @@ def analyze_one_file(cal_h5_path, output_dir, rfi_fft=False, rfi_channel_only=Tr
             ok           = ~np.isnan(pav_i)
             PAV_comb[ok] = pav_i[ok]
             PAE_comb[ok] = pae_i[ok]
-        plot_polarization(np.arange(nsamp, dtype=np.float64), PAV_comb, PAE_comb, *last_pol_profiles, I, freq, time_reso, os.path.join(burst_dir, "combined_polarization.pdf"), fmt="pdf")
+        plot_polarization(
+            np.arange(nsamp, dtype=np.float64), PAV_comb, PAE_comb, *last_pol_profiles,
+            I, freq, time_reso,
+            os.path.join(burst_dir, "combined_polarization.pdf"), fmt="pdf",
+        )
     print(f"  [{basename}] 共分析 {len(results)} 个爆发")
 
     return results
@@ -474,8 +547,10 @@ if __name__ == "__main__":
     args       = parser.parse_args()
     output_dir = args.output_dir or os.path.join(args.cal_dir, "analysis")
     parameters = {  # 传给 analyze_one_file 的参数，同时记进运行清单
-        "rfi_fft": args.rfi_fft, "rfi_channel_only": not args.rfi_pixel_mask, "rfi_channel_sigma": args.rfi_channel_sigma, "rfi_channel_window": args.rfi_channel_window, "rfi_channel_grow": args.rfi_channel_grow,
-        "dm_range": args.dm_range, "dm_step": args.dm_step, "dm_snr_threshold": args.dm_snr_threshold, "rm_min": args.rm_min, "rm_max": args.rm_max, "rm_peak_fraction": args.rm_peak_fraction, "rm_min_time_snr": args.rm_min_time_snr,
+        "rfi_fft": args.rfi_fft, "rfi_channel_only": not args.rfi_pixel_mask,
+        "rfi_channel_sigma": args.rfi_channel_sigma, "rfi_channel_window": args.rfi_channel_window, "rfi_channel_grow": args.rfi_channel_grow,
+        "dm_range": args.dm_range, "dm_step": args.dm_step, "dm_snr_threshold": args.dm_snr_threshold,
+        "rm_min": args.rm_min, "rm_max": args.rm_max, "rm_peak_fraction": args.rm_peak_fraction, "rm_min_time_snr": args.rm_min_time_snr,
         "rm_freq_min": args.rm_freq_min, "rm_freq_max": args.rm_freq_max, "strongest_burst_only": args.strongest_burst_only, "n_boot": args.n_boot,
         "target_down_time": args.target_down_time, "target_down_freq": args.target_down_freq, "baseline_smooth_fraction": args.baseline_smooth_fraction,
     }

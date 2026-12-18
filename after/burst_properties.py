@@ -158,7 +158,11 @@ def calc_burst_properties(stokes_I, freq, time_reso, file_mjd, burst_region, noi
 
     # 6. 等效宽度 (ms) = fluence / 峰值流量；统计误差与系统误差线性相加后再传播
     width     = fluence / flux_peak if flux_peak > 0 else 0.0
-    width_err = width * np.sqrt(((fluence_err + fluence_err_sys) / fluence) ** 2 + ((flux_err + flux_err_sys) / flux_peak) ** 2) if flux_peak > 0 and fluence > 0 else 0.0
+    width_err = (
+        width * np.sqrt(((fluence_err + fluence_err_sys) / fluence) ** 2 + ((flux_err + flux_err_sys) / flux_peak) ** 2)
+        if flux_peak > 0 and fluence > 0
+        else 0.0
+    )
 
     # 7. 高斯拟合：框内每个通道减去自己的背景均值，沿频率积分得到时间轮廓，沿时间积分得到频谱
     background        = finite_mean(data[noise_mask], axis=0)
@@ -167,7 +171,10 @@ def calc_burst_properties(stokes_I, freq, time_reso, file_mjd, burst_region, noi
     width_gauss       = width_gauss_err = bandwidth_gauss = bandwidth_gauss_err = np.nan
     if np.any(gaussian_selected):
         channel_width                        = np.abs(np.gradient(freq)) if freq.size > 1 else np.ones_like(freq)
-        width_gauss, width_gauss_err         = fit_gaussian(np.arange(te - ts, dtype=float) * time_reso * 1e3, np.sum(component * channel_width[gaussian_selected], axis=1))
+        width_gauss, width_gauss_err         = fit_gaussian(
+            np.arange(te - ts, dtype=float) * time_reso * 1e3,
+            np.sum(component * channel_width[gaussian_selected], axis=1),
+        )
         bandwidth_gauss, bandwidth_gauss_err = fit_gaussian(freq[gaussian_selected], np.sum(component, axis=0) * time_reso * 1e3)
 
     return {

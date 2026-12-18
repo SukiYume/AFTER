@@ -113,7 +113,14 @@ def calibrate_to_iquv(data, noise_cal, t_cal, gain):
 #   output_time_samples : 下采样之后从时间轴中心保留的采样点数；与 time_crop_samples 不能同时给
 #   noise_period_s      : 折叠噪声管用的名义周期，只记录进输出属性
 #   overwrite           : True 时覆盖已有的 _cal.h5；覆盖后原有的 burst 标注随之清空
-def process_one_burst(h5_input_path, output_dir, noise_cal, t_cal, ra, dec, beam, cal_fits_path, cal_npz_path, down_time=None, down_freq=None, rfi_fft=True, time_crop_samples=None, target_time_reso=None, output_time_samples=None, noise_period_s=DEFAULT_NOISE_PERIOD_S, overwrite=False):
+def process_one_burst(
+    h5_input_path, output_dir, noise_cal, t_cal,
+    ra, dec, beam,
+    cal_fits_path, cal_npz_path,
+    down_time=None, down_freq=None, rfi_fft=True,
+    time_crop_samples=None, target_time_reso=None, output_time_samples=None,
+    noise_period_s=DEFAULT_NOISE_PERIOD_S, overwrite=False,
+):
 
     # 1. 参数互斥关系；已有输出时跳过
     if target_time_reso is not None and down_time is not None: raise ValueError("target_time_reso 与 down_time 不能同时指定")
@@ -154,7 +161,8 @@ def process_one_burst(h5_input_path, output_dir, noise_cal, t_cal, ra, dec, beam
     auto_plot_df = max(1, int(round(nchan_raw / PLOT_TARGET_NCHAN)))
     if target_time_reso is not None:
         save_dt = int(round(target_time_reso / time_reso_raw))
-        if save_dt <= 0 or not np.isclose(save_dt * time_reso_raw, target_time_reso, rtol=1e-9, atol=1e-12): raise ValueError(f"target_time_reso={target_time_reso:.12g}s 不是原始时间分辨率 {time_reso_raw:.12g}s 的整数倍")
+        if save_dt <= 0 or not np.isclose(save_dt * time_reso_raw, target_time_reso, rtol=1e-9, atol=1e-12):
+            raise ValueError(f"target_time_reso={target_time_reso:.12g}s 不是原始时间分辨率 {time_reso_raw:.12g}s 的整数倍")
     elif down_time is not None:
         save_dt = int(down_time)
     else:
@@ -231,7 +239,10 @@ def process_one_burst(h5_input_path, output_dir, noise_cal, t_cal, ra, dec, beam
     ax0.set_ylabel("Flux (Jy)")
     ax1        = fig.add_subplot(gs[1:, 0])
     vmin, vmax = np.nanpercentile(plot_I, [5, 95])
-    ax1.imshow(plot_I.T, aspect="auto", origin="lower", cmap="mako", vmin=vmin, vmax=vmax, extent=(0.0, float(duration_ms), float(plot_freq[0]), float(plot_freq[-1])))
+    ax1.imshow(
+        plot_I.T, aspect="auto", origin="lower", cmap="mako", vmin=vmin, vmax=vmax,
+        extent=(0.0, float(duration_ms), float(plot_freq[0]), float(plot_freq[-1])),
+    )
     ax1.set_xlabel("Time (ms)")
     ax1.set_ylabel("Frequency (MHz)")
     fig.align_labels()
@@ -266,7 +277,10 @@ def process_one_burst(h5_input_path, output_dir, noise_cal, t_cal, ra, dec, beam
         "noise_period_s" : float(noise_period_s),
     }
     if time_crop_samples is not None:  # 保留裁剪前的坐标便于追溯；file_mjd、start_sample 描述的是当前文件
-        out_attrs.update({"source_file_mjd": source_file_mjd, "source_start_sample": source_start_sample, "time_crop_start_raw": crop_start_raw, "time_crop_samples": crop_samples})
+        out_attrs.update({
+            "source_file_mjd": source_file_mjd, "source_start_sample": source_start_sample,
+            "time_crop_start_raw": crop_start_raw, "time_crop_samples": crop_samples,
+        })
     if output_time_samples is not None:
         out_attrs.update({
             "source_file_mjd"             : source_file_mjd,
@@ -326,7 +340,17 @@ if __name__ == "__main__":
         noise_cal = fold_noise_cal(cal_fits_path, diagnostic_dir=OUTPUT_DIR, noise_period_s=NOISE_PERIOD_S)
         t_cal     = load_t_cal(CAL_NPZ, beam, int(fits.getheader(cal_fits_path, 1)["NCHAN"]))
         print(f"  波束 M{beam:02d}: {len(h5_list)} 个 burst, 定标文件: {os.path.basename(cal_fits_path)}")
-        all_args += [(h5_path, OUTPUT_DIR, noise_cal, t_cal, RA, DEC, beam, cal_fits_path, CAL_NPZ, DOWN_TIME, DOWN_FREQ, RFI_FFT, TIME_CROP_SAMPLES, TARGET_TIME_RESO, OUTPUT_TIME_SAMPLES, NOISE_PERIOD_S, OVERWRITE) for h5_path in h5_list]
+        all_args += [
+            (
+                h5_path, OUTPUT_DIR, noise_cal, t_cal,
+                RA, DEC, beam,
+                cal_fits_path, CAL_NPZ,
+                DOWN_TIME, DOWN_FREQ, RFI_FFT,
+                TIME_CROP_SAMPLES, TARGET_TIME_RESO, OUTPUT_TIME_SAMPLES,
+                NOISE_PERIOD_S, OVERWRITE,
+            )
+            for h5_path in h5_list
+        ]
 
     # 4. 并行定标
     if NUM_WORKERS > 1 and len(all_args) > 1:

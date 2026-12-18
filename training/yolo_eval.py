@@ -165,7 +165,10 @@ def pr_metrics_at_threshold(all_tp, all_conf, total_gt, iou_thr):
 
     best = int(np.argmax(f1))
 
-    return {"precision": float(precision[best]), "recall": float(recall[best]), "f1": float(f1[best]), "f1_conf": float(conf[best]), "match_iou_thr": float(iou_thr)}
+    return {
+        "precision": float(precision[best]), "recall": float(recall[best]),
+        "f1": float(f1[best]), "f1_conf": float(conf[best]), "match_iou_thr": float(iou_thr),
+    }
 
 
 # 在验证集上算检测指标

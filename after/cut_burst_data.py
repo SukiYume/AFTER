@@ -173,7 +173,12 @@ def dedisperse(segment, shifts, segment_length):
 #   beam             : 波束编号
 #   start_sample     : 切片起点的采样号；None 时让到达时间落在切片中心
 #   output_start_mjd : 合并场次时统一的输出时间原点；None 时用本场次的起始 MJD
-def cut_one_burst(data_path, save_path, file_list, info, dm, toa_sec, shifts, max_shift, segment_length, frb_name, date, beam, start_sample=None, output_start_mjd=None):
+def cut_one_burst(
+    data_path, save_path, file_list, info,
+    dm, toa_sec, shifts, max_shift, segment_length,
+    frb_name, date, beam,
+    start_sample=None, output_start_mjd=None,
+):
 
     # 切片位置：B 是到达时间对应的采样点，切 [start_sample, start_sample + segment_length + max_shift)
     time_reso = info["time_reso"]
@@ -264,7 +269,13 @@ def write_obs_info_json(output_dir, observations, source_name, observation_date)
 
     # 总曝光是各场次时间区间的并集，同时观测的多个波束只计一次
     scan_origin = min(record["obs_start_mjd"] for record in scans)
-    intervals   = sorted(((record["obs_start_mjd"] - scan_origin) * 86400, (record["obs_start_mjd"] - scan_origin) * 86400 + record["obs_duration_sec"]) for record in scans)
+    intervals   = sorted(
+        (
+            (record["obs_start_mjd"] - scan_origin) * 86400,
+            (record["obs_start_mjd"] - scan_origin) * 86400 + record["obs_duration_sec"],
+        )
+        for record in scans
+    )
     total       = 0.0
     start, end  = intervals[0]
     for next_start, next_end in intervals[1:]:

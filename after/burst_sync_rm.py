@@ -79,7 +79,10 @@ def select_primary_plot_window(windows, rm_grid):
     if covering: return min(covering, key=lambda window: (abs(window["low"] - grid_low) + abs(window["high"] - grid_high), window["name"]))
 
     # 没有窗口覆盖整个网格时，取与网格重叠最宽的窗口
-    return max(windows, key=lambda window: (max(0.0, min(window["high"], grid_high) - max(window["low"], grid_low)), window["high"] - window["low"], window["name"]))
+    return max(windows, key=lambda window: (
+        max(0.0, min(window["high"], grid_high) - max(window["low"], grid_low)),
+        window["high"] - window["low"], window["name"],
+    ))
 
 
 # 找出要处理的 *_cal.h5，返回去重并排序的绝对路径列表
@@ -222,7 +225,14 @@ def i_only_time_candidates(stokes_i, frequency_mask, noise_mask, burst_region, *
     peak_snr        = float(region_snr[peak_offset])
     selected[ts:te] = region_snr >= float(min_snr)
 
-    return (selected, {"peak_sample": peak_sample, "peak_snr": peak_snr, "noise_sigma": float(noise_sigma), "sample_count": int(np.count_nonzero(selected))}, snr_profile)
+    return (
+        selected,
+        {
+            "peak_sample": peak_sample, "peak_snr": peak_snr,
+            "noise_sigma": float(noise_sigma), "sample_count": int(np.count_nonzero(selected)),
+        },
+        snr_profile,
+    )
 
 
 # 把所有分量的候选时间采样点放在一起，只按 Stokes I 信噪比选出一个统一的前缀
@@ -243,7 +253,11 @@ def select_global_time_samples(bursts):
         for sample_offset, (time_index, sample_snr) in enumerate(zip(burst["time_indices"], burst["time_snr"])):
             value = float(sample_snr)
             if not np.isfinite(value) or value <= 0: continue
-            records.append({"component_id": burst["component_id"], "file_name": burst["file_name"], "burst_idx": int(burst["burst_idx"]), "component_sample_offset": int(sample_offset), "time_index": int(time_index), "i_sample_snr": value, "i_snr_squared": value**2})
+            records.append({
+                "component_id": burst["component_id"], "file_name": burst["file_name"], "burst_idx": int(burst["burst_idx"]),
+                "component_sample_offset": int(sample_offset), "time_index": int(time_index),
+                "i_sample_snr": value, "i_snr_squared": value**2,
+            })
     if not records: raise RuntimeError("没有 Stokes I 为有限正值的候选采样")
 
     table = pd.DataFrame(records)
@@ -264,7 +278,10 @@ def select_global_time_samples(bursts):
         if component_rows.empty: continue
         offsets      = np.sort(component_rows["component_sample_offset"].to_numpy(dtype=int))
         i_time_total = burst["i_time_total"][offsets]
-        selected_bursts.append(dict(burst, time_indices=burst["time_indices"][offsets], time_snr=burst["time_snr"][offsets], p_on=burst["p_on"][offsets], i_time_total=i_time_total, i_total=float(np.sum(i_time_total))))
+        selected_bursts.append(dict(
+            burst, time_indices=burst["time_indices"][offsets], time_snr=burst["time_snr"][offsets], p_on=burst["p_on"][offsets],
+            i_time_total=i_time_total, i_total=float(np.sum(i_time_total)),
+        ))
 
     selected_values = table.loc[table["selected"], "i_sample_snr"].to_numpy(dtype=np.float64)
     total_snr2      = float(cumulative[-1])
@@ -377,7 +394,11 @@ def recompute_channel_rfi(iquv, noise_mask, *, fft, sigma, local_window, grow):
 #   rfi_channel_window : 局部统计的频率窗口宽度，通道数
 #   rfi_channel_grow   : 坏通道向两侧扩展的通道数
 #   return             : (分量字典的列表, 警告文字的列表)；用不了的区域记一条警告后跳过，文件结构不对时直接报错
-def load_file_components(path, *, freq_min, freq_max, min_time_snr, min_channels, stored_masks_only, rfi_fft, rfi_channel_sigma, rfi_channel_window, rfi_channel_grow):
+def load_file_components(
+    path, *,
+    freq_min, freq_max, min_time_snr, min_channels, stored_masks_only,
+    rfi_fft, rfi_channel_sigma, rfi_channel_window, rfi_channel_grow,
+):
 
     # 1. 读数据和频率轴，检查形状；两路偏振的文件和没有标注的文件各记一条警告后跳过
     warnings = []
@@ -444,7 +465,10 @@ def load_file_components(path, *, freq_min, freq_max, min_time_snr, min_channels
         robust       = np.zeros(freq.size, dtype=bool)
     else:
         rfi_work             = np.nan_to_num(iquv, nan=0.0, posinf=0.0, neginf=0.0)
-        recalculated, robust = recompute_channel_rfi(rfi_work, noise_mask, fft=rfi_fft, sigma=rfi_channel_sigma, local_window=rfi_channel_window, grow=rfi_channel_grow)
+        recalculated, robust = recompute_channel_rfi(
+            rfi_work, noise_mask,
+            fft=rfi_fft, sigma=rfi_channel_sigma, local_window=rfi_channel_window, grow=rfi_channel_grow,
+        )
     final_rfi = stored_cal | stored_burst | recalculated | robust | nonfinite_channel
 
     # 5. 逐个区域：确定可用通道，选候选时间采样点，存下爆发内和脉冲外的 Q+iU、I 强度和 Q/U 噪声方差
@@ -557,7 +581,10 @@ def combine_curves(bursts, curves, weights):
 
     time_pa_power       = sum(curves[burst["component_id"]]["time_pa_power"] for burst in bursts)
     denominator         = math.sqrt(float(np.sum(weights**2)))
-    linear_degree_stack = sum(weight * standardized_curve(curves[burst["component_id"]]["linear_degree"]) for burst, weight in zip(bursts, weights)) / max(denominator, np.finfo(float).tiny)
+    linear_degree_stack = sum(
+        weight * standardized_curve(curves[burst["component_id"]]["linear_degree"])
+        for burst, weight in zip(bursts, weights)
+    ) / max(denominator, np.finfo(float).tiny)
 
     return {"time_pa_power": np.asarray(time_pa_power, dtype=np.float64), "linear_degree_stack": np.asarray(linear_degree_stack, dtype=np.float64)}
 
@@ -574,7 +601,10 @@ def observed_curves_on_grid(bursts, fine_grid, fine_individual, fine_combined, t
 
     time_pa_power       = np.interp(target_grid, fine_grid, fine_combined["time_pa_power"])
     denominator         = math.sqrt(float(np.sum(weights**2)))
-    linear_degree_stack = sum(weight * standardized_curve(np.interp(target_grid, fine_grid, fine_individual[burst["component_id"]]["linear_degree"])) for burst, weight in zip(bursts, weights)) / max(denominator, np.finfo(float).tiny)
+    linear_degree_stack = sum(
+        weight * standardized_curve(np.interp(target_grid, fine_grid, fine_individual[burst["component_id"]]["linear_degree"]))
+        for burst, weight in zip(bursts, weights)
+    ) / max(denominator, np.finfo(float).tiny)
 
     return {"time_pa_power": time_pa_power, "linear_degree_stack": np.asarray(linear_degree_stack, dtype=np.float64)}
 
@@ -615,7 +645,10 @@ def precompute_noise_transforms(bursts, rm_grid, pool_size, rng, chunk_size):
         else:
             chosen = np.sort(rng.choice(available, size=requested, replace=False))
         pool_indices[burst["component_id"]] = chosen
-        transforms[burst["component_id"]]   = complex_faraday_transform(burst["p_noise"][chosen], burst["wave2_m2"], rm_grid, chunk_size=chunk_size, output_dtype=np.complex64)
+        transforms[burst["component_id"]]   = complex_faraday_transform(
+            burst["p_noise"][chosen], burst["wave2_m2"], rm_grid,
+            chunk_size=chunk_size, output_dtype=np.complex64,
+        )
         print(f"  null pool {burst['component_id']}: {requested}/{available} off-pulse samples transformed", flush=True)
 
     return transforms, pool_indices
@@ -739,7 +772,10 @@ def fine_grid_summary(rm_grid, combined, windows):
     for method in PRIMARY_METHODS:
         for window in windows:
             rm, statistic, robust_z = peak_in_window(rm_grid, combined[method], window)
-            rows.append({"method": method, "method_role": "requested", "window": window["name"], "fine_grid_peak_rm": rm, "fine_grid_peak_statistic": statistic, "fine_grid_peak_robust_z": robust_z})
+            rows.append({
+                "method": method, "method_role": "requested", "window": window["name"],
+                "fine_grid_peak_rm": rm, "fine_grid_peak_statistic": statistic, "fine_grid_peak_robust_z": robust_z,
+            })
 
     return pd.DataFrame(rows)
 
@@ -755,7 +791,11 @@ def fine_grid_summary(rm_grid, combined, windows):
 #   return        : 每个被去掉的分量、每种统计量一行的表；peak_shift_rmsf 是峰的移动量除以 RMSF 半高全宽，不超过 1 时 stable_within_one_rmsf 为 True
 def leave_one_burst_out_summary(bursts, individual, weights, rm_grid, window, full_combined, rm_rmsf_fwhm):
 
-    columns = ["excluded_component", "excluded_n_time_samples", "excluded_i_snr_squared_sum", "remaining_components", "method", "full_peak_rm", "loo_peak_rm", "loo_peak_robust_z", "peak_shift_rad_m2", "peak_shift_rmsf", "stable_within_one_rmsf"]
+    columns = [
+        "excluded_component", "excluded_n_time_samples", "excluded_i_snr_squared_sum", "remaining_components",
+        "method", "full_peak_rm", "loo_peak_rm", "loo_peak_robust_z",
+        "peak_shift_rad_m2", "peak_shift_rmsf", "stable_within_one_rmsf",
+    ]
     if len(bursts) < 2: return pd.DataFrame(columns=columns)
 
     full_peaks = {method: peak_in_window(rm_grid, full_combined[method], window)[0] for method in PRIMARY_METHODS}
@@ -846,7 +886,12 @@ def write_plot(output_path, rm_grid, bursts, individual, combined, windows, null
     total_time = sum(burst["time_indices"].size for burst in bursts)
     n_null     = int(null_table["n_null"].iloc[0]) if null_table is not None and not null_table.empty else 0
 
-    with plt.rc_context({"font.size": 10, "axes.titlesize": 13, "axes.labelsize": 10, "axes.facecolor": "#FAFBFC", "figure.facecolor": "white", "axes.grid": True, "grid.alpha": 0.18, "grid.linewidth": 0.7, "legend.frameon": True, "legend.framealpha": 0.92}):
+    with plt.rc_context({
+        "font.size": 10, "axes.titlesize": 13, "axes.labelsize": 10,
+        "axes.facecolor": "#FAFBFC", "figure.facecolor": "white",
+        "axes.grid": True, "grid.alpha": 0.18, "grid.linewidth": 0.7,
+        "legend.frameon": True, "legend.framealpha": 0.92,
+    }):
         fig       = plt.figure(figsize=(17, 14), constrained_layout=True)
         grid      = fig.add_gridspec(3, 2, height_ratios=(1.15, 1.0, 0.95))
         heat_axis = fig.add_subplot(grid[0, :])
@@ -879,13 +924,17 @@ def write_plot(output_path, rm_grid, bursts, individual, combined, windows, null
         for burst, match in zip(bursts, observation_matches):
             sample_power   = individual[burst["component_id"]]["time_pa_power_samples"]
             expected_shape = (burst["time_indices"].size, rm_grid.size)
-            if sample_power.shape != expected_shape: raise ValueError(f"{burst['component_id']}: 逐时间采样的 TimePA 功率形状 {sample_power.shape} 与应有的 {expected_shape} 不一致")
+            if sample_power.shape != expected_shape:
+                raise ValueError(f"{burst['component_id']}: 逐时间采样的 TimePA 功率形状 {sample_power.shape} 与应有的 {expected_shape} 不一致")
             date_prefix = f"{match.group('date')}  " if len(matched_dates) > 1 and match is not None else ""
             for sample_index, sample_snr, curve in zip(burst["time_indices"], burst["time_snr"], sample_power):
                 sample_curves.append(standardized_curve(curve))
                 sample_labels.append(f"{date_prefix}{burst['component_id']}:t{int(sample_index)}   I-S/N={float(sample_snr):.1f}")
             component_centers.append(row_offset + 0.5 * (burst["time_indices"].size - 1))
-            component_labels.append(f"{date_prefix}{burst['component_id']}   $N_t$={burst['time_indices'].size}, I-S/N={burst['time_snr'].min():.1f}–{burst['time_snr'].max():.1f}")
+            component_labels.append(
+                f"{date_prefix}{burst['component_id']}   $N_t$={burst['time_indices'].size}, "
+                f"I-S/N={burst['time_snr'].min():.1f}–{burst['time_snr'].max():.1f}"
+            )
             row_offset += burst["time_indices"].size
             if row_offset < total_time: component_boundaries.append(row_offset - 0.5)
 
@@ -893,7 +942,11 @@ def write_plot(output_path, rm_grid, bursts, individual, combined, windows, null
         clipped_low       = -2.5
         clipped_high      = 6.0
         normalization     = TwoSlopeNorm(vmin=clipped_low, vcenter=0.0, vmax=clipped_high)
-        image             = heat_axis.imshow(np.clip(individual_matrix, clipped_low, clipped_high), aspect="auto", origin="upper", extent=(float(rm_grid[0]), float(rm_grid[-1]), total_time - 0.5, -0.5), cmap="RdBu_r", norm=normalization, interpolation="nearest")
+        image             = heat_axis.imshow(
+            np.clip(individual_matrix, clipped_low, clipped_high), aspect="auto", origin="upper",
+            extent=(float(rm_grid[0]), float(rm_grid[-1]), total_time - 0.5, -0.5),
+            cmap="RdBu_r", norm=normalization, interpolation="nearest",
+        )
         heat_axis.grid(False)
         heat_axis.set_title("Per-time-sample TimePA RM-power response (each row standardized independently; grouped by burst)")
         heat_axis.set_xlabel(r"RM (rad m$^{-2}$)")
@@ -918,7 +971,10 @@ def write_plot(output_path, rm_grid, bursts, individual, combined, windows, null
 
         for method in PRIMARY_METHODS:
             peak_rm, _, peak_z = method_peaks[method]
-            full_axis.plot(rm_grid, method_z[method], color=colors[method], linewidth=1.6, label=(f"{labels[method]}\nRM={peak_rm:.0f}, z={peak_z:.2f}, {null_p_text(null_table, method, primary_window['name'])}"))
+            full_axis.plot(
+                rm_grid, method_z[method], color=colors[method], linewidth=1.6,
+                label=(f"{labels[method]}\nRM={peak_rm:.0f}, z={peak_z:.2f}, {null_p_text(null_table, method, primary_window['name'])}"),
+            )
             full_axis.axvline(peak_rm, color=colors[method], linestyle=":", linewidth=1.1, alpha=0.9)
         if max(float(np.nanmax(curve)) for curve in method_z.values()) > 30:
             full_axis.set_yscale("symlog", linthresh=3.0, linscale=1.0)
@@ -950,8 +1006,12 @@ def write_plot(output_path, rm_grid, bursts, individual, combined, windows, null
         zoom_low        = max(float(rm_grid[0]), primary_peak_rm - zoom_half_width)
         zoom_high       = min(float(rm_grid[-1]), primary_peak_rm + zoom_half_width)
         zoom_mask       = (rm_grid >= zoom_low) & (rm_grid <= zoom_high)
-        for method in PRIMARY_METHODS: zoom_axis.plot(rm_grid[zoom_mask], method_z[method][zoom_mask], color=colors[method], linewidth=1.8, label=labels[method])
-        zoom_axis.axvspan(primary_peak_rm - 0.5 * rm_rmsf_fwhm, primary_peak_rm + 0.5 * rm_rmsf_fwhm, color=colors["time_pa_power"], alpha=0.08, label="One RMSF FWHM")
+        for method in PRIMARY_METHODS:
+            zoom_axis.plot(rm_grid[zoom_mask], method_z[method][zoom_mask], color=colors[method], linewidth=1.8, label=labels[method])
+        zoom_axis.axvspan(
+            primary_peak_rm - 0.5 * rm_rmsf_fwhm, primary_peak_rm + 0.5 * rm_rmsf_fwhm,
+            color=colors["time_pa_power"], alpha=0.08, label="One RMSF FWHM",
+        )
         zoom_axis.axvline(primary_peak_rm, color=colors["time_pa_power"], linestyle="--", linewidth=1.3)
         zoom_axis.axhline(0.0, color="0.45", linewidth=0.8)
         zoom_axis.axhline(3.0, color="0.45", linewidth=0.8, linestyle="--", alpha=0.7)
@@ -996,7 +1056,11 @@ def write_plot(output_path, rm_grid, bursts, individual, combined, windows, null
             axis.text(
                 0.02,
                 0.96,
-                (f"{'DETECTED' if detected else 'NOT DETECTED'}\nRM={float(row['null_grid_peak_rm']):.0f} rad m$^{{-2}}$\n{null_p_text(null_table, method, primary_window['name'])}"),
+                (
+                    f"{'DETECTED' if detected else 'NOT DETECTED'}\n"
+                    f"RM={float(row['null_grid_peak_rm']):.0f} rad m$^{{-2}}$\n"
+                    f"{null_p_text(null_table, method, primary_window['name'])}"
+                ),
                 transform = axis.transAxes,
                 ha        = "left",
                 va        = "top",
@@ -1055,7 +1119,11 @@ def build_run_summary(*, args, files, bursts, global_time_info, summary_table, l
             "peak_statistic"                : finite_float_or_none(row.get("fine_grid_peak_statistic")),
             "peak_robust_z"                 : finite_float_or_none(row.get("fine_grid_peak_robust_z")),
             "empirical_p_rm_contrast"       : p_value,
-            "null_exceedances"              : (int(row["contrast_null_exceedances"]) if "contrast_null_exceedances" in row and pd.notna(row["contrast_null_exceedances"]) else None),
+            "null_exceedances"              : (
+                int(row["contrast_null_exceedances"])
+                if "contrast_null_exceedances" in row and pd.notna(row["contrast_null_exceedances"])
+                else None
+            ),
             "detected_p_le_0_01"            : (bool(p_value <= detection_threshold) if p_value is not None else None),
             "leave_one_out_stable_fraction" : loo_stable_fraction,
             "leave_one_out_max_shift_rmsf"  : loo_max_shift_rmsf,
@@ -1143,9 +1211,16 @@ def build_run_summary(*, args, files, bursts, global_time_info, summary_table, l
             "curve_weighting"  : args.curve_weighting,
         },
         "methods"           : method_results,
-        "method_comparison" : {"peak_separation_rad_m2": peak_separation, "peak_separation_rmsf": peak_separation_rmsf, "consistent_within_one_rmsf": methods_consistent},
+        "method_comparison" : {
+            "peak_separation_rad_m2": peak_separation, "peak_separation_rmsf": peak_separation_rmsf,
+            "consistent_within_one_rmsf": methods_consistent,
+        },
         "warnings"          : warnings,
-        "artifacts"         : {"plot": "burst_sync_rm.png", "method_summary": "burst_sync_rm_summary.csv", "selected_bursts": "selected_bursts.csv", "time_sample_selection": "time_sample_selection.csv", "leave_one_out": "leave_one_burst_out.csv", "curves": "burst_sync_rm_curves.npz"},
+        "artifacts"         : {
+            "plot": "burst_sync_rm.png", "method_summary": "burst_sync_rm_summary.csv",
+            "selected_bursts": "selected_bursts.csv", "time_sample_selection": "time_sample_selection.csv",
+            "leave_one_out": "leave_one_burst_out.csv", "curves": "burst_sync_rm_curves.npz",
+        },
     }
 
 
@@ -1167,14 +1242,27 @@ def write_no_eligible_result(*, args, files, loaded_bursts, output_dir, warnings
         low            = "band start" if args.freq_min is None else f"{args.freq_min:g}"
         high           = "band end" if args.freq_max is None else f"{args.freq_max:g}"
         frequency_text = f"{low}–{high} MHz"
-    message         = f"No burst component survived the configured Stokes-I selection (min component peak S/N={args.min_peak_snr:g}, min time-sample S/N={args.min_time_snr:g})."
+    message         = (
+        f"No burst component survived the configured Stokes-I selection "
+        f"(min component peak S/N={args.min_peak_snr:g}, min time-sample S/N={args.min_time_snr:g})."
+    )
     result_warnings = [*warnings, message]
-    empty_methods   = {method: {"peak_rm_rad_m2": None, "peak_statistic": None, "peak_robust_z": None, "empirical_p_rm_contrast": None, "null_exceedances": None, "detected_p_le_0_01": None, "leave_one_out_stable_fraction": None, "leave_one_out_max_shift_rmsf": None} for method in PRIMARY_METHODS}
+    empty_methods   = {
+        method: {
+            "peak_rm_rad_m2": None, "peak_statistic": None, "peak_robust_z": None,
+            "empirical_p_rm_contrast": None, "null_exceedances": None, "detected_p_le_0_01": None,
+            "leave_one_out_stable_fraction": None, "leave_one_out_max_shift_rmsf": None,
+        }
+        for method in PRIMARY_METHODS
+    }
     run_summary     = {
         "schema_version" : 1,
         "run_label"      : args.run_label,
         "status"         : "no_eligible_components",
-        "input"          : {"cal_dir": str(args.cal_dir.resolve()), "h5_file_count": len(files), "candidate_h5_file_count": candidate_files, "selected_h5_file_count": 0, "candidate_component_count": len(loaded_bursts), "selected_component_count": 0, "selected_component_ids": []},
+        "input"          : {
+            "cal_dir": str(args.cal_dir.resolve()), "h5_file_count": len(files), "candidate_h5_file_count": candidate_files, "selected_h5_file_count": 0,
+            "candidate_component_count": len(loaded_bursts), "selected_component_count": 0, "selected_component_ids": [],
+        },
         "time_selection" : {
             "strategy"                        : "global_i_snr2_over_sqrt_n",
             "candidate_sample_count"          : candidate_samples,
@@ -1188,12 +1276,23 @@ def write_no_eligible_result(*, args, files, loaded_bursts, output_dir, warnings
             "component_peak_i_snr_median"     : (float(np.median(candidate_snr)) if candidate_snr.size else None),
             "component_peak_i_snr_max"        : (float(np.max(candidate_snr)) if candidate_snr.size else None),
         },
-        "frequency"         : {"requested_min_mhz": args.freq_min, "requested_max_mhz": args.freq_max, "actual_min_mhz": None, "actual_max_mhz": None, "usable_channel_count_min": None, "usable_channel_count_median": None, "usable_channel_count_max": None},
-        "rm_search"         : {"min_rad_m2": args.rm_min, "max_rad_m2": args.rm_max, "grid_size": None, "grid_step_rad_m2": None, "rmsf_fwhm_rad_m2": None, "primary_window": None, "n_null": args.n_null, "curve_weighting": args.curve_weighting},
+        "frequency"         : {
+            "requested_min_mhz": args.freq_min, "requested_max_mhz": args.freq_max, "actual_min_mhz": None, "actual_max_mhz": None,
+            "usable_channel_count_min": None, "usable_channel_count_median": None, "usable_channel_count_max": None,
+        },
+        "rm_search"         : {
+            "min_rad_m2": args.rm_min, "max_rad_m2": args.rm_max, "grid_size": None, "grid_step_rad_m2": None,
+            "rmsf_fwhm_rad_m2": None, "primary_window": None,
+            "n_null": args.n_null, "curve_weighting": args.curve_weighting,
+        },
         "methods"           : empty_methods,
         "method_comparison" : {"peak_separation_rad_m2": None, "peak_separation_rmsf": None, "consistent_within_one_rmsf": None},
         "warnings"          : result_warnings,
-        "artifacts"         : {"plot": "burst_sync_rm.png", "method_summary": "burst_sync_rm_summary.csv", "selected_bursts": "selected_bursts.csv", "time_sample_selection": "time_sample_selection.csv", "leave_one_out": "leave_one_burst_out.csv", "curves": None},
+        "artifacts"         : {
+            "plot": "burst_sync_rm.png", "method_summary": "burst_sync_rm_summary.csv",
+            "selected_bursts": "selected_bursts.csv", "time_sample_selection": "time_sample_selection.csv",
+            "leave_one_out": "leave_one_burst_out.csv", "curves": None,
+        },
     }
     (output_dir / "run_summary.json").write_text(json.dumps(run_summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
@@ -1220,23 +1319,47 @@ def write_no_eligible_result(*, args, files, loaded_bursts, output_dir, warnings
             }
         )
     pd.DataFrame(summary_rows).to_csv(output_dir / "burst_sync_rm_summary.csv", index=False)
-    pd.DataFrame(columns=["rank", "component_id", "file_name", "file_path", "burst_idx", "i_peak_snr", "n_time_samples"]).to_csv(output_dir / "selected_bursts.csv", index=False)
+    pd.DataFrame(columns=[
+        "rank", "component_id", "file_name", "file_path", "burst_idx",
+        "i_peak_snr", "n_time_samples",
+    ]).to_csv(output_dir / "selected_bursts.csv", index=False)
     candidate_rows = []
     for burst in loaded_bursts:
         for time_index, sample_snr in zip(burst["time_indices"], burst["time_snr"]):
-            candidate_rows.append({"component_id": burst["component_id"], "file_name": burst["file_name"], "burst_idx": burst["burst_idx"], "time_index": int(time_index), "i_sample_snr": float(sample_snr), "selected": False, "rejection": "component_peak_below_min_peak_snr"})
-    pd.DataFrame(candidate_rows, columns=["component_id", "file_name", "burst_idx", "time_index", "i_sample_snr", "selected", "rejection"]).to_csv(output_dir / "time_sample_selection.csv", index=False)
-    pd.DataFrame(columns=["excluded_component", "method", "full_peak_rm", "loo_peak_rm", "peak_shift_rmsf", "stable_within_one_rmsf"]).to_csv(output_dir / "leave_one_burst_out.csv", index=False)
+            candidate_rows.append({
+                "component_id": burst["component_id"], "file_name": burst["file_name"], "burst_idx": burst["burst_idx"],
+                "time_index": int(time_index), "i_sample_snr": float(sample_snr),
+                "selected": False, "rejection": "component_peak_below_min_peak_snr",
+            })
+    pd.DataFrame(candidate_rows, columns=[
+        "component_id", "file_name", "burst_idx",
+        "time_index", "i_sample_snr", "selected", "rejection",
+    ]).to_csv(output_dir / "time_sample_selection.csv", index=False)
+    pd.DataFrame(columns=[
+        "excluded_component", "method",
+        "full_peak_rm", "loo_peak_rm", "peak_shift_rmsf", "stable_within_one_rmsf",
+    ]).to_csv(output_dir / "leave_one_burst_out.csv", index=False)
 
     with plt.rc_context({"figure.facecolor": "white", "font.size": 12}):
         figure, axis = plt.subplots(figsize=(11, 5.5))
         axis.axis("off")
         axis.text(0.5, 0.62, args.run_label or "Stacked-RM search", ha="center", va="center", fontsize=22, weight="bold")
         axis.text(0.5, 0.42, "No eligible Stokes-I burst component", ha="center", va="center", fontsize=17, color="#9C4221")
-        axis.text(0.5, 0.25, (f"{len(files)} input H5 · {len(loaded_bursts)} candidates · peak S/N ≥ {args.min_peak_snr:g} · sample S/N ≥ {args.min_time_snr:g} · {frequency_text}"), ha="center", va="center", fontsize=12, color="0.3")
+        axis.text(
+            0.5, 0.25,
+            (f"{len(files)} input H5 · {len(loaded_bursts)} candidates · "
+             f"peak S/N ≥ {args.min_peak_snr:g} · sample S/N ≥ {args.min_time_snr:g} · {frequency_text}"),
+            ha="center", va="center", fontsize=12, color="0.3",
+        )
         figure.savefig(output_dir / "burst_sync_rm.png", dpi=180, bbox_inches="tight", facecolor="white")
         plt.close(figure)
-    (output_dir / "burst_sync_rm_summary.txt").write_text("\n".join(["Synchronized time-sample RM stack", f"run_label={args.run_label}", "status=no_eligible_components", message, "", *result_warnings]) + "\n", encoding="utf-8")
+    (output_dir / "burst_sync_rm_summary.txt").write_text(
+        "\n".join([
+            "Synchronized time-sample RM stack", f"run_label={args.run_label}",
+            "status=no_eligible_components", message, "", *result_warnings,
+        ]) + "\n",
+        encoding="utf-8",
+    )
     script_path = Path(__file__).resolve()
     manifest    = {
         "script"      : str(script_path),
@@ -1246,7 +1369,10 @@ def write_no_eligible_result(*, args, files, loaded_bursts, output_dir, warnings
         "input_files" : [str(path) for path in files],
         "status"      : "no_eligible_components",
         "pixel_mask"  : "not read or applied",
-        "selection"   : {"min_time_snr": args.min_time_snr, "min_peak_snr": args.min_peak_snr, "freq_min": args.freq_min, "freq_max": args.freq_max, "min_channels": args.min_channels},
+        "selection"   : {
+            "min_time_snr": args.min_time_snr, "min_peak_snr": args.min_peak_snr,
+            "freq_min": args.freq_min, "freq_max": args.freq_max, "min_channels": args.min_channels,
+        },
         "warnings"    : result_warnings,
     }
     (output_dir / "run_manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False) + "\n", encoding="utf-8")
@@ -1286,7 +1412,8 @@ if __name__ == "__main__":
 
     # 这些参数写错后程序不会自己报错，会悄悄算出别的东西，或者读完全部文件才失败
     errors = []
-    if not np.isfinite(args.rm_min) or not np.isfinite(args.rm_max) or args.rm_max <= args.rm_min: errors.append(f"--rm-min 和 --rm-max 必须是有限数且 --rm-max > --rm-min，当前 {args.rm_min:g}、{args.rm_max:g}")
+    if not np.isfinite(args.rm_min) or not np.isfinite(args.rm_max) or args.rm_max <= args.rm_min:
+        errors.append(f"--rm-min 和 --rm-max 必须是有限数且 --rm-max > --rm-min，当前 {args.rm_min:g}、{args.rm_max:g}")
     if args.n_null < 0: errors.append(f"--n-null 不能为负，当前 {args.n_null}")
     if args.null_pool_size < 0: errors.append(f"--null-pool-size 不能为负，当前 {args.null_pool_size}")
     if args.min_time_snr < 0 or args.min_peak_snr < 0: errors.append("信噪比阈值不能为负")
@@ -1352,11 +1479,19 @@ if __name__ == "__main__":
     bursts, global_time_info, time_sample_table = select_global_time_samples(bursts)
     if not bursts: raise RuntimeError("全局 Stokes I 时间采样选择之后没有留下任何分量")
 
-    print(f"Global Stokes-I time selection: {global_time_info['selected_sample_count']}/{global_time_info['candidate_sample_count']} samples, {global_time_info['selected_component_count']}/{global_time_info['candidate_component_count']} components, S/N cutoff={global_time_info['selected_snr_min']:.2f}", flush=True)
+    print(
+        f"Global Stokes-I time selection: {global_time_info['selected_sample_count']}/{global_time_info['candidate_sample_count']} samples, "
+        f"{global_time_info['selected_component_count']}/{global_time_info['candidate_component_count']} components, "
+        f"S/N cutoff={global_time_info['selected_snr_min']:.2f}",
+        flush=True,
+    )
     print(f"Selected {len(bursts)} burst components:", flush=True)
     for burst in bursts:
         print(
-            f"  {burst['component_id']}: I-peak S/N={burst['peak_snr']:.2f}, time={burst['time_indices'].size}, selected-I-S/N={burst['time_snr'].min():.2f}-{burst['time_snr'].max():.2f}, channels={burst['freq_mhz'].size}, band={burst['freq_mhz'].min():.1f}-{burst['freq_mhz'].max():.1f} MHz, channel-RFI={burst['final_rfi_count']}",
+            f"  {burst['component_id']}: I-peak S/N={burst['peak_snr']:.2f}, time={burst['time_indices'].size}, "
+            f"selected-I-S/N={burst['time_snr'].min():.2f}-{burst['time_snr'].max():.2f}, "
+            f"channels={burst['freq_mhz'].size}, band={burst['freq_mhz'].min():.1f}-{burst['freq_mhz'].max():.1f} MHz, "
+            f"channel-RFI={burst['final_rfi_count']}",
             flush=True,
         )
     for warning in warnings: print(f"WARNING: {warning}", flush=True)
@@ -1368,7 +1503,11 @@ if __name__ == "__main__":
     weights                   = curve_weights(bursts, args.curve_weighting, args.max_weight_ratio)
 
     individual = {}
-    print(f"Automatic RM grid: {rm_grid.size} points, step={rm_grid_info['rm_step']:.3f} rad/m^2, RMSF FWHM={rm_grid_info['rmsf_fwhm']:.3f} rad/m^2", flush=True)
+    print(
+        f"Automatic RM grid: {rm_grid.size} points, step={rm_grid_info['rm_step']:.3f} rad/m^2, "
+        f"RMSF FWHM={rm_grid_info['rmsf_fwhm']:.3f} rad/m^2",
+        flush=True,
+    )
     print(f"Computing observed curves on {rm_grid.size} RM points...", flush=True)
     for burst in bursts:
         individual[burst["component_id"]] = individual_rm_curves(burst, rm_grid, args.transform_chunk_size)
@@ -1383,7 +1522,10 @@ if __name__ == "__main__":
     pool_archive = None
     if args.n_null > 0:
         print(f"Computing off-pulse null on {null_grid.size} RM points for {args.n_null} trials...", flush=True)
-        null_table, null_archive, pool_archive = run_empirical_null(bursts, observed_null_grid, null_grid, windows, weights, n_null=args.n_null, pool_size=args.null_pool_size, seed=args.seed, chunk_size=args.transform_chunk_size)
+        null_table, null_archive, pool_archive = run_empirical_null(
+            bursts, observed_null_grid, null_grid, windows, weights,
+            n_null=args.n_null, pool_size=args.null_pool_size, seed=args.seed, chunk_size=args.transform_chunk_size,
+        )
         summary_table = fine_table.merge(null_table, on=["method", "method_role", "window"], how="left")
     else:
         summary_table = fine_table
@@ -1469,9 +1611,17 @@ if __name__ == "__main__":
         np.savez_compressed(output_dir / "offpulse_pool_indices.npz", **pool_archive)
 
     # 8. 画总图，写 run_summary.json、run_manifest.json 和文本摘要
-    write_plot(output_dir / "burst_sync_rm.png", rm_grid, bursts, individual, combined, windows, null_table, null_archive, float(rm_grid_info["rmsf_fwhm"]), global_time_info, args.run_label)
+    write_plot(
+        output_dir / "burst_sync_rm.png", rm_grid, bursts, individual, combined,
+        windows, null_table, null_archive,
+        float(rm_grid_info["rmsf_fwhm"]), global_time_info, args.run_label,
+    )
 
-    run_summary = build_run_summary(args=args, files=files, bursts=bursts, global_time_info=global_time_info, summary_table=summary_table, leave_one_out=leave_one_out, primary_window=primary_window, rm_grid_info=rm_grid_info, warnings=warnings)
+    run_summary = build_run_summary(
+        args=args, files=files, bursts=bursts, global_time_info=global_time_info,
+        summary_table=summary_table, leave_one_out=leave_one_out,
+        primary_window=primary_window, rm_grid_info=rm_grid_info, warnings=warnings,
+    )
     (output_dir / "run_summary.json").write_text(json.dumps(run_summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
     script_path = Path(__file__).resolve()
@@ -1495,16 +1645,36 @@ if __name__ == "__main__":
         "leave_one_burst_out_table"   : str(output_dir / "leave_one_burst_out.csv"),
         "run_summary"                 : str(output_dir / "run_summary.json"),
         "pixel_mask"                  : "not read or applied",
-        "channel_mask_policy"         : ("stored calibration + stored detection" if args.stored_masks_only else "stored calibration + stored detection + recalculated all-Stokes + robust local channel mask"),
-        "time_gate_policy"            : ("Stokes-I only; absolute-S/N candidates ranked across all components; retain the prefix maximizing sum(I_sample_S/N^2)/sqrt(n_selected)"),
-        "methods"                     : {"time_pa_power": ("sum over bursts and selected time samples of |F_bt(RM)|^2 divided by per-time Q/U noise variance"), "linear_degree_stack": ("fixed-weight sum of robustly standardized per-burst RM-versus-linear-degree curves")},
+        "channel_mask_policy"         : (
+            "stored calibration + stored detection" if args.stored_masks_only
+            else "stored calibration + stored detection + recalculated all-Stokes + robust local channel mask"
+        ),
+        "time_gate_policy"            : (
+            "Stokes-I only; absolute-S/N candidates ranked across all components; "
+            "retain the prefix maximizing sum(I_sample_S/N^2)/sqrt(n_selected)"
+        ),
+        "methods"                     : {
+            "time_pa_power"       : ("sum over bursts and selected time samples of |F_bt(RM)|^2 divided by per-time Q/U noise variance"),
+            "linear_degree_stack" : ("fixed-weight sum of robustly standardized per-burst RM-versus-linear-degree curves"),
+        },
         "curve_weighting"             : args.curve_weighting,
         "load_workers"                : args.load_workers,
         "curve_weights"               : {burst["component_id"]: float(weight) for burst, weight in zip(bursts, weights)},
-        "rm_grid"                     : {"min": args.rm_min, "max": args.rm_max, "n": rm_grid_info["n_rm"], "step": rm_grid_info["rm_step"], "delta_lambda2": rm_grid_info["delta_lambda2"], "rmsf_fwhm": rm_grid_info["rmsf_fwhm"], "oversample_target": rm_grid_info["oversample_target"], "samples_per_fwhm": rm_grid_info["samples_per_fwhm"]},
+        "rm_grid"                     : {
+            "min": args.rm_min, "max": args.rm_max, "n": rm_grid_info["n_rm"], "step": rm_grid_info["rm_step"],
+            "delta_lambda2": rm_grid_info["delta_lambda2"], "rmsf_fwhm": rm_grid_info["rmsf_fwhm"],
+            "oversample_target": rm_grid_info["oversample_target"], "samples_per_fwhm": rm_grid_info["samples_per_fwhm"],
+        },
         "test_windows"                : [{"name": window["name"], "low": window["low"], "high": window["high"]} for window in windows],
-        "null"                        : {"rm_n": null_grid_info["n_rm"], "rm_step": null_grid_info["rm_step"], "oversample_target": null_grid_info["oversample_target"], "n_null": args.n_null, "seed": args.seed, "pool_size_limit": args.null_pool_size},
-        "selection"                   : {"min_time_snr": args.min_time_snr, "min_peak_snr": args.min_peak_snr, "max_bursts": args.max_bursts, "freq_min": args.freq_min, "freq_max": args.freq_max, "min_channels": args.min_channels, "global_time_selection": global_time_info},
+        "null"                        : {
+            "rm_n": null_grid_info["n_rm"], "rm_step": null_grid_info["rm_step"], "oversample_target": null_grid_info["oversample_target"],
+            "n_null": args.n_null, "seed": args.seed, "pool_size_limit": args.null_pool_size,
+        },
+        "selection"                   : {
+            "min_time_snr": args.min_time_snr, "min_peak_snr": args.min_peak_snr, "max_bursts": args.max_bursts,
+            "freq_min": args.freq_min, "freq_max": args.freq_max, "min_channels": args.min_channels,
+            "global_time_selection": global_time_info,
+        },
         "warnings"                    : warnings,
     }
     (output_dir / "run_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -1515,7 +1685,10 @@ if __name__ == "__main__":
         f"run_label={args.run_label}",
         f"cal_dir={cal_dir}",
         f"components={member_string}",
-        (f"global_time_selection={global_time_info['selected_sample_count']}/{global_time_info['candidate_sample_count']} samples; cutoff={global_time_info['selected_snr_min']:.3f}"),
+        (
+            f"global_time_selection={global_time_info['selected_sample_count']}/{global_time_info['candidate_sample_count']} samples; "
+            f"cutoff={global_time_info['selected_snr_min']:.3f}"
+        ),
         "pixel_mask=not read or applied",
         f"curve_weighting={args.curve_weighting}",
         "",

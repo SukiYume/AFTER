@@ -122,7 +122,10 @@ def run_epoch(model, loader, device, optimizer=None, ema=None):
             if n_items >= 2: totals["cls"] += loss_items[1].item() * current_batch_size
             if n_items >= 3: totals["dfl"] += loss_items[2].item() * current_batch_size
 
-            pbar.set_description(f"{tag} [loss={totals['loss'] / total_samples:.3f}][box={totals['box'] / total_samples:.4f}][cls={totals['cls'] / total_samples:.4f}][dfl={totals['dfl'] / total_samples:.4f}]")
+            pbar.set_description(
+                f"{tag} [loss={totals['loss'] / total_samples:.3f}][box={totals['box'] / total_samples:.4f}]"
+                f"[cls={totals['cls'] / total_samples:.4f}][dfl={totals['dfl'] / total_samples:.4f}]"
+            )
 
     return {k: totals[k] / total_samples for k in LOSS_KEYS}
 
@@ -130,7 +133,11 @@ def run_epoch(model, loader, device, optimizer=None, ema=None):
 # 把一组检测指标排成终端里的两行；tag 标明是 EMA 权重还是原始权重（RAW）
 def format_eval_metrics(tag, metrics):
 
-    return f"  [{tag}] IoU@{metrics['match_iou_thr']:.2f}  F1={metrics['f1']:.4f} @ conf={metrics['f1_conf']:.3f}  P={metrics['precision']:.4f}  R={metrics['recall']:.4f}\n        AP50={metrics['ap50']:.4f}  mAP50-95={metrics['map50_95']:.4f}"
+    return (
+        f"  [{tag}] IoU@{metrics['match_iou_thr']:.2f}  F1={metrics['f1']:.4f} @ conf={metrics['f1_conf']:.3f}  "
+        f"P={metrics['precision']:.4f}  R={metrics['recall']:.4f}\n"
+        f"        AP50={metrics['ap50']:.4f}  mAP50-95={metrics['map50_95']:.4f}"
+    )
 
 
 # 保存原始权重 <stem>.pth 和 EMA 权重 <stem>_ema.pth
@@ -176,7 +183,10 @@ if __name__ == "__main__":
 
     # 3. 数据：按观测日期划分，训练集按目标数重复采样；验证集不做拼图和增强
     empty_repeat, single_repeat, multi_repeat = args.repeat_policy
-    train_df, val_df = get_train_val(args.data_path, val_fraction=args.val_fraction, seed=args.seed, empty_repeat=empty_repeat, single_burst_repeat=single_repeat, multi_burst_repeat=multi_repeat)
+    train_df, val_df = get_train_val(
+        args.data_path, val_fraction=args.val_fraction, seed=args.seed,
+        empty_repeat=empty_repeat, single_burst_repeat=single_repeat, multi_burst_repeat=multi_repeat,
+    )
     print(f"[Data] train={len(train_df)} rows  |  val={len(val_df)} rows")
     print(f"[Data] train repeat policy: empty={empty_repeat}, single={single_repeat}, multi={multi_repeat}")
     train_data    = H5YOLODataset(train_df, val=False, mosaic_prob=args.mosaic_prob)
@@ -190,7 +200,10 @@ if __name__ == "__main__":
     model     = setup_criterion(model).to(device)
     ema       = ModelEMA(model, decay=args.ema_decay, tau=args.ema_tau)  # 实际的衰减系数在最初约 tau 步内从 0 升到 ema_decay
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    scheduler = CosineLRScheduler(optimizer, t_initial=args.epochs, lr_min=args.lr_min, warmup_t=args.warmup_epochs, warmup_lr_init=args.warmup_lr, warmup_prefix=True)
+    scheduler = CosineLRScheduler(
+        optimizer, t_initial=args.epochs, lr_min=args.lr_min,
+        warmup_t=args.warmup_epochs, warmup_lr_init=args.warmup_lr, warmup_prefix=True,
+    )
 
     # 5. 训练循环
     logs               = []                                             # 每个 epoch 一条日志
@@ -213,7 +226,12 @@ if __name__ == "__main__":
         print(format_eval_metrics("RAW", metrics_raw))
 
         # 5.2 日志每个 epoch 重写一次：损失加 _train、_val 后缀，EMA 权重的指标用原名，原始权重的指标加 _raw 后缀
-        logs.append({"epoch": epoch, "lr": current_lr, **{f"{k}_train": train_m[k] for k in LOSS_KEYS}, **{f"{k}_val": val_m[k] for k in LOSS_KEYS}, **{k: metrics[k] for k in METRIC_KEYS}, **{f"{k}_raw": metrics_raw[k] for k in METRIC_KEYS}, "match_iou_thr": metrics["match_iou_thr"]})
+        logs.append({
+            "epoch": epoch, "lr": current_lr,
+            **{f"{k}_train": train_m[k] for k in LOSS_KEYS}, **{f"{k}_val": val_m[k] for k in LOSS_KEYS},
+            **{k: metrics[k] for k in METRIC_KEYS}, **{f"{k}_raw": metrics_raw[k] for k in METRIC_KEYS},
+            "match_iou_thr": metrics["match_iou_thr"],
+        })
         with open(log_path, "w", encoding="utf-8") as f:
             json.dump(logs, f, indent=2)
 

@@ -30,7 +30,10 @@ from matplotlib.colors import LinearSegmentedColormap
 
 
 # 页面和图表共用的配色：build_css 和 matplotlib 用同一套色值，两边才一致；颜色略微降低了饱和度，打印出来不刺眼
-PALETTE = {"ink": "#1B2433", "muted": "#5E6B82", "line": "#E4E9F1", "surface": "#FFFFFF", "page": "#F2F5FA", "blue": "#2E6F95", "teal": "#1A917F", "gold": "#C28A2C", "rose": "#B5566E", "violet": "#5A5C9C", "green": "#4F8A52"}
+PALETTE = {
+    "ink": "#1B2433", "muted": "#5E6B82", "line": "#E4E9F1", "surface": "#FFFFFF", "page": "#F2F5FA",
+    "blue": "#2E6F95", "teal": "#1A917F", "gold": "#C28A2C", "rose": "#B5566E", "violet": "#5A5C9C", "green": "#4F8A52",
+}
 
 # 唯一的连续色带（青 → 蓝 → 墨，浅色是小值，深色是大值）：fluence、SNR、频率占用这些按数值上色的量都用它，各张图看起来才是一套
 SEQUENTIAL = LinearSegmentedColormap.from_list("obs_seq", ["#9BDBCF", "#46A8A0", "#2E84A0", "#2A5E84", "#1C2C46"])
@@ -79,7 +82,11 @@ NUMERIC_COLUMNS = [
 ]
 
 # 明细表展示的列及顺序（实际只渲染数据里真正存在的那些）
-DETAIL_COLUMNS = ["burst_no", "file_name", "burst_idx", "time_s", "toa_mjd", "snr", "flux_peak", "fluence", "width", "freq_low", "freq_high", "bandwidth", "dm", "dm_err", "rm", "rm_significance", "linear_frac", "circular_frac"]
+DETAIL_COLUMNS = [
+    "burst_no", "file_name", "burst_idx", "time_s", "toa_mjd",
+    "snr", "flux_peak", "fluence", "width", "freq_low", "freq_high", "bandwidth",
+    "dm", "dm_err", "rm", "rm_significance", "linear_frac", "circular_frac",
+]
 
 # 明细表列名 → 中文表头
 COLUMN_LABELS = {
@@ -401,7 +408,12 @@ def plot_dm(df, reference_dm, dm_err_threshold):
     normal   = ~high_err
 
     ax.scatter(x[normal], df.loc[normal, "dm"], s=60, color=PALETTE["blue"], edgecolor="white", linewidth=0.7, label=f"DM err ≤ {dm_err_threshold:g}", zorder=3)
-    if high_err.any(): ax.scatter(x[high_err], df.loc[high_err, "dm"], s=72, facecolor="none", edgecolor=PALETTE["gold"], linewidth=1.6, label=f"DM err > {dm_err_threshold:g}", zorder=3)
+    if high_err.any():
+        ax.scatter(
+            x[high_err], df.loc[high_err, "dm"],
+            s=72, facecolor="none", edgecolor=PALETTE["gold"], linewidth=1.6,
+            label=f"DM err > {dm_err_threshold:g}", zorder=3,
+        )
     if reference_dm is not None: ax.axhline(reference_dm, color=PALETTE["rose"], linestyle="--", linewidth=1.3, label=f"参考 DM {reference_dm:g}")
 
     ax.set_title("DM 搜索结果")
@@ -555,15 +567,27 @@ def plot_polarization(df):
     x = data["time_s"] / 60.0
 
     rm_err = data["rm_err"] if "rm_err" in data.columns else None
-    ax_rm.errorbar(x, data["rm"], yerr=rm_err, fmt="o", color=PALETTE["blue"], ecolor=PALETTE["line"], elinewidth=1.2, capsize=3, markeredgecolor="white", markersize=7, zorder=3)
+    ax_rm.errorbar(
+        x, data["rm"], yerr=rm_err, fmt="o", color=PALETTE["blue"],
+        ecolor=PALETTE["line"], elinewidth=1.2, capsize=3,
+        markeredgecolor="white", markersize=7, zorder=3,
+    )
     ax_rm.set_ylabel("RM (rad m$^{-2}$)")
     ax_rm.set_xlabel("距离首个 burst 的时间 (min)")
     ax_rm.set_title("可靠 RM")
 
     lin_err = data["linear_frac_err"] if "linear_frac_err" in data.columns else None
     cir_err = data["circular_frac_err"] if "circular_frac_err" in data.columns else None
-    ax_pol.errorbar(x, data["linear_frac"], yerr=lin_err, fmt="s", color=PALETTE["teal"], ecolor=PALETTE["line"], elinewidth=1.1, capsize=3, markeredgecolor="white", markersize=7, label="线偏振 L/I", zorder=3)
-    ax_pol.errorbar(x, data["circular_frac"], yerr=cir_err, fmt="^", color=PALETTE["rose"], ecolor=PALETTE["line"], elinewidth=1.1, capsize=3, markeredgecolor="white", markersize=7, label="圆偏振 V/I", zorder=3)
+    ax_pol.errorbar(
+        x, data["linear_frac"], yerr=lin_err, fmt="s", color=PALETTE["teal"],
+        ecolor=PALETTE["line"], elinewidth=1.1, capsize=3,
+        markeredgecolor="white", markersize=7, label="线偏振 L/I", zorder=3,
+    )
+    ax_pol.errorbar(
+        x, data["circular_frac"], yerr=cir_err, fmt="^", color=PALETTE["rose"],
+        ecolor=PALETTE["line"], elinewidth=1.1, capsize=3,
+        markeredgecolor="white", markersize=7, label="圆偏振 V/I", zorder=3,
+    )
     ax_pol.axhline(0, color=PALETTE["muted"], linewidth=0.8)
     ax_pol.set_ylabel("偏振分数 (%)")
     ax_pol.set_xlabel("距离首个 burst 的时间 (min)")
@@ -777,7 +801,10 @@ def build_detail_table(df, show_pol, print_cap=200):
     if truncate: keep = set(df.dropna(subset=["snr"]).sort_values("snr", ascending=False).head(print_cap)["burst_no"])
 
     # 这些列按浮点格式化；其中部分（流量/DM 等）保留 3 位小数
-    float_cols = {"time_s", "snr", "flux_peak", "fluence", "width", "freq_low", "freq_high", "bandwidth", "dm", "dm_err", "rm", "rm_significance", "linear_frac", "circular_frac"}
+    float_cols = {
+        "time_s", "snr", "flux_peak", "fluence", "width", "freq_low", "freq_high", "bandwidth",
+        "dm", "dm_err", "rm", "rm_significance", "linear_frac", "circular_frac",
+    }
     rows       = []
     for _, row in df[columns].iterrows():
         cells = []
@@ -812,7 +839,10 @@ def build_detail_table(df, show_pol, print_cap=200):
 # 各区块的小标题（◇ 标记 + 标题 + 渐隐分割线 + 右侧计数）
 def section_head(label, count_text):
 
-    return f'<div class="block-head"><span class="mark">◇</span><h2>{escape(label)}</h2><span class="rule"></span><span class="count">{escape(count_text)}</span></div>'
+    return (
+        f'<div class="block-head"><span class="mark">◇</span><h2>{escape(label)}</h2>'
+        f'<span class="rule"></span><span class="count">{escape(count_text)}</span></div>'
+    )
 
 
 # 返回整页 CSS。root 是 :root 自定义属性，body 是其余规则
@@ -1139,7 +1169,8 @@ def build_empty_measurement_html(df, csv_path, metadata):
 #   args         : 命令行参数，用到各个阈值、参考 DM 和 top_n
 def build_html(df, csv_path, output_path, analysis_dir, metadata, args):
 
-    if df.empty or ("properties_status" in df.columns and not df["properties_status"].eq("ok").any()): return build_empty_measurement_html(df, csv_path, metadata)
+    if df.empty or ("properties_status" in df.columns and not df["properties_status"].eq("ok").any()):
+        return build_empty_measurement_html(df, csv_path, metadata)
     setup_plot_style()
     generated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -1200,7 +1231,11 @@ def build_html(df, csv_path, output_path, analysis_dir, metadata, args):
     # 画廊为空（无 SNR 数据）时整节不渲染
     gallery_section = ""
     if gallery_html:
-        gal_note        = "按 S/N 从高到低；RM 可靠的 burst 展示 combined_polarization，其余展示 dynamic_spectrum。" if show_pol else "按 S/N 从高到低，展示每个 burst 所在文件的 dynamic_spectrum。"
+        gal_note        = (
+            "按 S/N 从高到低；RM 可靠的 burst 展示 combined_polarization，其余展示 dynamic_spectrum。"
+            if show_pol
+            else "按 S/N 从高到低，展示每个 burst 所在文件的 dynamic_spectrum。"
+        )
         gallery_section = f"""
     <section class="block">
       {section_head("STRONGEST DETECTIONS", f"top {args.top_n}")}

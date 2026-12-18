@@ -14,7 +14,10 @@ from collections import defaultdict
 from multiprocessing import Pool
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # 直接运行本脚本时，把仓库根目录加入模块搜索路径
-from after.cut_burst_data import calc_dispersion_shift, copy_calibration_fits, cut_one_burst, find_file_list, observation_record, read_obs_info, write_obs_info_json
+from after.cut_burst_data import (
+    calc_dispersion_shift, copy_calibration_fits, cut_one_burst,
+    find_file_list, observation_record, read_obs_info, write_obs_info_json,
+)
 
 DEFAULT_SEGMENT_LENGTH = 4096 * 16  # 表中没有给窗口长度时的切片采样点数
 REQUIRED_COLUMNS       = ["base", "project", "name", "date", "beam", "dm", "time"]  # 每行必有的前七列，也是表头行的标志
@@ -44,7 +47,10 @@ def read_burst_txt(path):
             parts = line.split()
             if not parts or parts[0].startswith("#"): continue
             if len(parts) < 7: raise ValueError(f"{path}:{line_no} 少于七列: {line.rstrip()}")
-            row = {"base": parts[0], "project": parts[1], "name": parts[2], "date": parts[3], "beam": int(parts[4]), "dm": float(parts[5]), "time": float(parts[6])}
+            row = {
+                "base": parts[0], "project": parts[1], "name": parts[2], "date": parts[3],
+                "beam": int(parts[4]), "dm": float(parts[5]), "time": float(parts[6]),
+            }
             for column, value in zip(header[7:], parts[7:]):
                 if column in OPTIONAL_COLUMNS and value != "-": row[column] = OPTIONAL_COLUMNS[column](value)
 
@@ -116,9 +122,18 @@ def cut_group(key, rows, save_path, frb_name, workers, overwrite, copy_first_fit
     if copy_first_fits: copy_calibration_fits(data_path / cal_files[0], save_path, overwrite=overwrite)
 
     info = read_obs_info(str(data_path), file_list)
-    if "raw_start_mjd" in settings and abs(info["start_mjd"] - settings["raw_start_mjd"]) * 86400 > 1e-3: raise ValueError(f"{data_path} 的观测起点与表中的 raw_start_mjd 相差超过 1 ms")
+    if "raw_start_mjd" in settings and abs(info["start_mjd"] - settings["raw_start_mjd"]) * 86400 > 1e-3:
+        raise ValueError(f"{data_path} 的观测起点与表中的 raw_start_mjd 相差超过 1 ms")
     shifts, max_shift = calc_dispersion_shift(dm, info["freq"], info["time_reso"])
-    cut_args          = [(str(data_path), str(save_path) + "/", file_list, info, dm, row["time"], shifts, max_shift, segment_length, frb_name, output_date, beam, row.get("start_sample"), row.get("output_start_mjd")) for row in rows]
+    cut_args          = [
+        (
+            str(data_path), str(save_path) + "/", file_list, info,
+            dm, row["time"], shifts, max_shift, segment_length,
+            frb_name, output_date, beam,
+            row.get("start_sample"), row.get("output_start_mjd"),
+        )
+        for row in rows
+    ]
     if workers > 1 and len(cut_args) > 1:
         with Pool(workers) as pool:
             pool.starmap(cut_one_burst, cut_args)
@@ -150,7 +165,8 @@ if __name__ == "__main__":
     burst_txt     = Path(args.burst_txt)
     save_frb_name = args.save_frb_name
     if not args.by_source and not save_frb_name:
-        if not burst_txt.name.endswith("_Burst.txt") or len(burst_txt.name) <= len("_Burst.txt"): raise SystemExit(f"未指定 --save-frb-name 或 --by-source 时，事件表文件名需要形如 <源名>_Burst.txt，当前是 {burst_txt.name}")
+        if not burst_txt.name.endswith("_Burst.txt") or len(burst_txt.name) <= len("_Burst.txt"):
+            raise SystemExit(f"未指定 --save-frb-name 或 --by-source 时，事件表文件名需要形如 <源名>_Burst.txt，当前是 {burst_txt.name}")
         save_frb_name = burst_txt.name[: -len("_Burst.txt")]
     rows = read_burst_txt(burst_txt)
     if args.only_source: rows = [row for row in rows if row["name"] in args.only_source]

@@ -71,7 +71,10 @@ def parse_dm_file(path):
         for index, left in enumerate(records):
             for right in records[index + 1:]:
                 same_dm = math.isclose(left["dm"], right["dm"], rel_tol=0, abs_tol=DM_TOLERANCE)
-                overlap = (left.get("date_start") or EARLIEST_DATE) <= (right.get("date_end") or LATEST_DATE) and (right.get("date_start") or EARLIEST_DATE) <= (left.get("date_end") or LATEST_DATE)
+                overlap = (
+                    (left.get("date_start") or EARLIEST_DATE) <= (right.get("date_end") or LATEST_DATE)
+                    and (right.get("date_start") or EARLIEST_DATE) <= (left.get("date_end") or LATEST_DATE)
+                )
                 if same_dm and overlap: raise ValueError(f"源表中 {name} DM={left['dm']:g} 的日期范围重叠")
 
     return sources
@@ -93,7 +96,10 @@ def collect_calibration_groups(sources, args):
         if not os.path.isdir(frb_dir):
             print(f"  [跳过] {name} 的目录不存在: {frb_dir}")
             continue
-        dates = sorted(d for d in os.listdir(frb_dir) if re.fullmatch(r"\d{8}(?:_\d+)?", d) and os.path.isdir(os.path.join(frb_dir, d)))  # 同一天拆成多段时目录名是 YYYYMMDD_1、YYYYMMDD_2
+        dates = sorted(
+            d for d in os.listdir(frb_dir)
+            if re.fullmatch(r"\d{8}(?:_\d+)?", d) and os.path.isdir(os.path.join(frb_dir, d))
+        )  # 同一天拆成多段时目录名是 YYYYMMDD_1、YYYYMMDD_2
         print(f"  {name}: {len(dates)} 个日期目录")
 
         for date in dates:
@@ -139,7 +145,11 @@ def collect_calibration_groups(sources, args):
                     "down_freq"           : args.down_freq,
                     "rfi_fft"             : args.rfi_fft,
                     "time_crop_samples"   : args.time_crop_samples,
-                    "target_time_reso"    : src.get("target_time_reso") if target_time_reso is None and args.down_time is None and args.time_crop_samples is None else target_time_reso,  # 命令行显式给的分辨率优先于源表
+                    "target_time_reso"    : (
+                        src.get("target_time_reso")
+                        if target_time_reso is None and args.down_time is None and args.time_crop_samples is None
+                        else target_time_reso
+                    ),  # 命令行显式给的分辨率优先于源表
                     "output_time_samples" : args.output_time_samples,
                     "noise_period_s"      : args.noise_period_s,
                     "overwrite"           : args.overwrite,

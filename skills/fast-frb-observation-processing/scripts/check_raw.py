@@ -100,7 +100,10 @@ if __name__ == "__main__":
 
     # 5. 到达时间是否落在观测内
     if args.toa_list is not None:
-        toas    = [float(line.split()[0]) for line in args.toa_list.read_text(encoding="utf-8").splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        toas    = [
+            float(line.split()[0]) for line in args.toa_list.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
         outside = [toa for toa in toas if not 0 <= toa < duration]
         print(f"到达时间 {len(toas)} 个，落在观测内 {len(toas) - len(outside)} 个")
         if outside: problems.append(f"这些到达时间不在观测内（0 到 {duration:.3f} s）: {outside}")

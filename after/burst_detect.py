@@ -136,7 +136,11 @@ def filter_inference_boxes(scores, boxes, max_horizontal_aspect=DEFAULT_MAX_HORI
     keep                    = []
     for index in order:
         candidate = xyxy[index]
-        overlaps  = any(min(candidate[2], xyxy[kept][2]) > max(candidate[0], xyxy[kept][0]) and min(candidate[3], xyxy[kept][3]) > max(candidate[1], xyxy[kept][1]) for kept in keep)
+        overlaps  = any(
+            min(candidate[2], xyxy[kept][2]) > max(candidate[0], xyxy[kept][0])
+            and min(candidate[3], xyxy[kept][3]) > max(candidate[1], xyxy[kept][1])
+            for kept in keep
+        )
         if not overlaps: keep.append(index)
 
     return scores[keep], boxes[keep]
@@ -238,7 +242,10 @@ def render_two_panel(fig, panel, profile_label, interpolation=None, subplot_spec
     ax_prof.set_xticks([])
     ax_prof.set_ylabel(profile_label)
     ax_spec = fig.add_subplot(gs[1:, 0])
-    ax_spec.imshow(panel["image"], aspect="auto", origin="lower", cmap="mako", vmin=panel["vmin"], vmax=panel["vmax"], extent=[0, time_end_ms, panel["freq"][0], panel["freq"][-1]], interpolation=interpolation)
+    ax_spec.imshow(
+        panel["image"], aspect="auto", origin="lower", cmap="mako", vmin=panel["vmin"], vmax=panel["vmax"],
+        extent=[0, time_end_ms, panel["freq"][0], panel["freq"][-1]], interpolation=interpolation,
+    )
     ax_spec.set_xlabel("Time (ms)")
     ax_spec.set_ylabel("Frequency (MHz)")
 
@@ -477,7 +484,10 @@ def review_interactive(panel, freq, time_reso, nsamp, burst_regions=None, refere
         "drag_start"    : None,                                      # 拖拽起点的显示像素坐标，没在拖拽时是 None
         "background"    : None,                                      # 最近一次完整重绘后、不含用户框的画布缓存
     }
-    handlers = {"key_press_event": on_key, "close_event": on_close, "button_press_event": on_mouse_press, "motion_notify_event": on_mouse_move, "button_release_event": on_mouse_release}
+    handlers = {
+        "key_press_event": on_key, "close_event": on_close,
+        "button_press_event": on_mouse_press, "motion_notify_event": on_mouse_move, "button_release_event": on_mouse_release,
+    }
     if ui["use_blit"]: handlers["draw_event"] = on_draw
     cids = [canvas.mpl_connect(name, partial(func, ui=ui)) for name, func in handlers.items()]
 
@@ -540,7 +550,10 @@ def load_detection_input(h5_path, model, conf, mode, max_horizontal_aspect):
         stem                 = os.path.splitext(h5_path)[0]
         reference_image_path = next((path for path in (stem.removesuffix("_cal") + ".jpg", stem + ".jpg") if os.path.isfile(path)), None)
 
-    return {"iquv": iquv, "freq": freq, "time_reso": time_reso, "npol": npol, "burst_regions": burst_regions, "panel": panel, "reference_image_path": reference_image_path}
+    return {
+        "iquv": iquv, "freq": freq, "time_reso": time_reso, "npol": npol,
+        "burst_regions": burst_regions, "panel": panel, "reference_image_path": reference_image_path,
+    }
 
 
 # 把确认的爆发区域写进 H5，并用非 burst 时段重新标记 RFI
@@ -593,7 +606,10 @@ def write_back(h5_path, record_key, file_input, burst_regions, plot_dir, rfi_fft
 
     rfi_channel, rfi_fraction, plot_I = write_detection_results(h5_path, file_input["iquv"], burst_regions, rfi_fft=rfi_fft, npol=file_input["npol"])
     os.makedirs(plot_dir, exist_ok=True)
-    plot_detection(plot_I, file_input["freq"], file_input["time_reso"], burst_regions, os.path.join(plot_dir, os.path.splitext(os.path.basename(h5_path))[0] + "_det.png"))
+    plot_detection(
+        plot_I, file_input["freq"], file_input["time_reso"], burst_regions,
+        os.path.join(plot_dir, os.path.splitext(os.path.basename(h5_path))[0] + "_det.png"),
+    )
     print(f"  [{os.path.basename(h5_path)}] 检测后 RFI: {int(np.sum(rfi_channel))} 通道, {rfi_fraction * 100:.1f}% mask")
 
     # 每个文件落盘一次，先写临时文件再改名；中途中断不会丢已经标好的进度
@@ -657,7 +673,8 @@ if __name__ == "__main__":
         loading = deque(loader.submit(load_detection_input, h5_path, model, args.conf, args.mode, args.max_horizontal_aspect) for h5_path, _ in pending[:1])
         writing = deque()
         for index, (h5_path, record_key) in enumerate(pending, start=1):
-            if index < len(pending): loading.append(loader.submit(load_detection_input, pending[index][0], model, args.conf, args.mode, args.max_horizontal_aspect))
+            if index < len(pending):
+                loading.append(loader.submit(load_detection_input, pending[index][0], model, args.conf, args.mode, args.max_horizontal_aspect))
             fname    = os.path.basename(h5_path)
             progress = f"[{index}/{len(pending)}] {fname}"
             print(f"  {progress}")
@@ -665,7 +682,11 @@ if __name__ == "__main__":
             if args.mode == "auto":
                 burst_regions = file_input["burst_regions"] or []
             else:
-                burst_regions = review_interactive(file_input["panel"], file_input["freq"], file_input["time_reso"], file_input["iquv"].shape[1], file_input["burst_regions"], reference_image_path=file_input["reference_image_path"], window_title=progress)
+                burst_regions = review_interactive(
+                    file_input["panel"], file_input["freq"], file_input["time_reso"], file_input["iquv"].shape[1],
+                    file_input["burst_regions"],
+                    reference_image_path=file_input["reference_image_path"], window_title=progress,
+                )
                 if burst_regions is None:  # 用户要求退出：当前文件不提交写回，下次从它继续；已提交的照常写完
                     quit_requested = True
                     break

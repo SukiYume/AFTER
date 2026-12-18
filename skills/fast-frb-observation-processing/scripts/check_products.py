@@ -18,15 +18,22 @@ from pathlib import Path
 import numpy as np
 import h5py
 
-CUT_ATTRS       = ("start_sample", "file_mjd", "toa_sec", "time_reso", "npol", "nchan", "segment_length", "obs_start_mjd", "beam", "dm")                 # 切片 H5 的属性
-CAL_ATTRS       = (                                                                                                                                      # 定标 H5 的属性
+CUT_ATTRS       = (  # 切片 H5 的属性
+    "start_sample", "file_mjd", "toa_sec", "time_reso",
+    "npol", "nchan", "segment_length", "obs_start_mjd", "beam", "dm",
+)
+CAL_ATTRS       = (  # 定标 H5 的属性
     "file_mjd", "obs_start_mjd", "start_sample", "toa_sec", "time_reso_raw", "time_reso", "down_time", "down_freq", "plot_down_time", "plot_down_freq",
     "nchan_raw", "nsamp_raw", "nchan", "nsamp", "dm", "beam", "npol", "ra", "dec", "rfi_fraction", "rfi_fft", "cal_fits", "cal_npz", "noise_period_s",
 )
-CAL_RECORD_ATTRS = ("rfi_fft", "cal_fits", "cal_npz", "noise_period_s")              # 较早版本的定标不写这四项记录；后续各阶段不读它们，缺了只作说明
-CAL_DATASETS     = ("data", "freq", "rfi_mask", "rfi_channel", "gain", "gain_err")   # 定标 H5 的数据集
-CUT_SETTINGS     = ("npol", "nchan", "segment_length", "time_reso", "dm", "beam")    # 切片阶段打印出来供人对照的属性
-CAL_SETTINGS     = ("npol", "dm", "beam", "ra", "dec", "down_time", "down_freq", "time_reso", "nsamp", "noise_period_s", "rfi_fft", "cal_fits", "cal_npz")  # 定标阶段打印出来供人对照的属性
+CAL_RECORD_ATTRS = ("rfi_fft", "cal_fits", "cal_npz", "noise_period_s")             # 较早版本的定标不写这四项记录；后续各阶段不读它们，缺了只作说明
+CAL_DATASETS     = ("data", "freq", "rfi_mask", "rfi_channel", "gain", "gain_err")  # 定标 H5 的数据集
+CUT_SETTINGS     = ("npol", "nchan", "segment_length", "time_reso", "dm", "beam")   # 切片阶段打印出来供人对照的属性
+CAL_SETTINGS     = (                                                                # 定标阶段打印出来供人对照的属性
+    "npol", "dm", "beam", "ra", "dec",
+    "down_time", "down_freq", "time_reso", "nsamp",
+    "noise_period_s", "rfi_fft", "cal_fits", "cal_npz",
+)
 CROP_SETTINGS    = ("time_crop_samples", "target_time_reso", "output_time_samples")  # 做过裁剪的定标 H5 才有的属性，有就一并打印
 REGION_KEYS      = ("time_start", "time_end", "freq_start", "freq_end")              # 一个标注区域必须有的字段
 OBS_INFO_FIELDS  = ("source_name", "observation_date", "obs_start_mjd", "obs_duration_sec", "observations", "bursts")  # obs_info.json 的顶层字段
@@ -70,7 +77,8 @@ def check_cut(directory):
         if freq.shape != (expected[2],) or not np.all(np.isfinite(freq) & (freq > 0)): problems.append(f"{path.name}: freq 的长度不是 nchan，或者含非正、非有限值")
         start = int(attrs["start_sample"])
         token = f"n{abs(start):09d}" if start < 0 else f"{start:09d}"
-        if not path.stem.endswith(f"-{token}") or f"-M{int(attrs['beam']):02d}-" not in path.name: problems.append(f"{path.name}: 文件名与 start_sample={start}、beam={int(attrs['beam'])} 对不上")
+        if not path.stem.endswith(f"-{token}") or f"-M{int(attrs['beam']):02d}-" not in path.name:
+            problems.append(f"{path.name}: 文件名与 start_sample={start}、beam={int(attrs['beam'])} 对不上")
 
     # 2. obs_info.json：顶层字段、场次记录、与目录里的切片一一对应
     info_path = directory / "obs_info.json"
@@ -86,7 +94,8 @@ def check_cut(directory):
 
     # 3. 每个波束的定标 FITS
     for beam in sorted({int(attrs["beam"]) for attrs in recorded}):
-        if not any(re.search(rf"(?:^|[-_])M{beam:02d}(?=[-_.])", path.name) for path in directory.glob("*_0001.fits")): problems.append(f"没有 M{beam:02d} 的定标 FITS（*_0001.fits）")
+        if not any(re.search(rf"(?:^|[-_])M{beam:02d}(?=[-_.])", path.name) for path in directory.glob("*_0001.fits")):
+            problems.append(f"没有 M{beam:02d} 的定标 FITS（*_0001.fits）")
 
     return problems, [f"{len(files)} 个切片；记录的设置："] + settings_lines(recorded, CUT_SETTINGS)
 
@@ -114,10 +123,15 @@ def check_cal(directory, cut_dir):
         recorded.append(attrs)
         legacy      += bool(missing)
         nsamp, nchan = int(attrs["nsamp"]), int(attrs["nchan"])
-        expected     = {"data": (4, nsamp, nchan), "freq": (nchan,), "rfi_mask": (nsamp, nchan), "rfi_channel": (nchan,), "gain": (nchan,), "gain_err": (nchan,)}
+        expected     = {
+            "data": (4, nsamp, nchan), "freq": (nchan,),
+            "rfi_mask": (nsamp, nchan), "rfi_channel": (nchan,),
+            "gain": (nchan,), "gain_err": (nchan,),
+        }
         if shapes != expected: problems.append(f"{name}: 数据集的形状是 {shapes}，按 nsamp={nsamp}、nchan={nchan} 应为 {expected}")
         if int(attrs["npol"]) not in (2, 4): problems.append(f"{name}: npol={attrs['npol']}，应为 2 或 4")
-        if not np.isclose(attrs["time_reso"], attrs["time_reso_raw"] * attrs["down_time"], rtol=1e-9, atol=0): problems.append(f"{name}: time_reso 不等于 time_reso_raw × down_time")
+        if not np.isclose(attrs["time_reso"], attrs["time_reso_raw"] * attrs["down_time"], rtol=1e-9, atol=0):
+            problems.append(f"{name}: time_reso 不等于 time_reso_raw × down_time")
         if not path.with_name(path.name[: -len("_cal.h5")] + ".jpg").is_file(): problems.append(f"{name}: 缺少快视图 JPG")
 
     # 2. 与切片目录对照
@@ -159,8 +173,10 @@ def check_det(cal_dir, det_dir):
         counts[key] = len(regions)
         for index, region in enumerate(regions):
             if any(name not in region for name in REGION_KEYS): problems.append(f"{key} 区域 {index}: 缺少 {[name for name in REGION_KEYS if name not in region]}")
-            elif not (0 <= region["time_start"] < region["time_end"] <= nsamp and 0 <= region["freq_start"] < region["freq_end"] <= nchan): problems.append(f"{key} 区域 {index}: 边界 {[region[name] for name in REGION_KEYS]} 超出数据范围 ({nsamp}, {nchan}) 或起止颠倒")
-        if shapes != {"burst_rfi_mask": (nsamp, nchan), "burst_rfi_channel": (nchan,)} or not method: problems.append(f"{key}: 检测阶段的 RFI 产物（burst_rfi_mask、burst_rfi_channel、burst_rfi_method）缺失或形状不对")
+            elif not (0 <= region["time_start"] < region["time_end"] <= nsamp and 0 <= region["freq_start"] < region["freq_end"] <= nchan):
+                problems.append(f"{key} 区域 {index}: 边界 {[region[name] for name in REGION_KEYS]} 超出数据范围 ({nsamp}, {nchan}) 或起止颠倒")
+        if shapes != {"burst_rfi_mask": (nsamp, nchan), "burst_rfi_channel": (nchan,)} or not method:
+            problems.append(f"{key}: 检测阶段的 RFI 产物（burst_rfi_mask、burst_rfi_channel、burst_rfi_method）缺失或形状不对")
 
     # 2. 与 detections.json 和诊断图对照
     if det_dir is not None:
@@ -173,10 +189,15 @@ def check_det(cal_dir, det_dir):
             if keys - set(records): problems.append(f"这些文件不在 detections.json 里，还没有检测: {sorted(keys - set(records))}")
             if set(records) - keys: problems.append(f"detections.json 里这些键没有对应的文件: {sorted(set(records) - keys)}")
             for key in sorted(keys & set(records)):
-                if key in counts and len(records[key]["bursts"]) != counts[key]: problems.append(f"{key}: detections.json 记了 {len(records[key]['bursts'])} 个区域，H5 里是 {counts[key]} 个")
+                if key in counts and len(records[key]["bursts"]) != counts[key]:
+                    problems.append(f"{key}: detections.json 记了 {len(records[key]['bursts'])} 个区域，H5 里是 {counts[key]} 个")
                 if not (det_dir / "plots" / (Path(key).name[: -len(".h5")] + "_det.png")).is_file(): problems.append(f"{key}: 缺少诊断图")
 
-    return problems, [f"{len(files)} 个定标文件；有标注 {len(counts)} 个，其中空标注 {sum(n == 0 for n in counts.values())} 个；共 {sum(counts.values())} 个区域"] + settings_lines(meta, ("npol", "dm")) + [f"  {key}: {count} 个区域" for key, count in sorted(counts.items())]
+    return problems, (
+        [f"{len(files)} 个定标文件；有标注 {len(counts)} 个，其中空标注 {sum(n == 0 for n in counts.values())} 个；共 {sum(counts.values())} 个区域"]
+        + settings_lines(meta, ("npol", "dm"))
+        + [f"  {key}: {count} 个区域" for key, count in sorted(counts.items())]
+    )
 
 
 # 核对分析阶段的产物，返回 (问题列表, 汇总行列表)
@@ -223,9 +244,17 @@ def check_analysis(directory, cal_dir):
     if dm_range > 0:
         for row in rows:
             if row.get("dm_status") == "ok" and row.get("dm_err") not in ("", None) and float(row["dm_err"]) > dm_range:
-                notes.append(f"  [提示] {row['file_name']} burst {row['burst_idx']}: dm_err={float(row['dm_err']):.2f} 超过 dm_range={dm_range:g}，建议复核 burst{row['burst_idx']}_dm.png")
+                notes.append(
+                    f"  [提示] {row['file_name']} burst {row['burst_idx']}: dm_err={float(row['dm_err']):.2f} "
+                    f"超过 dm_range={dm_range:g}，建议复核 burst{row['burst_idx']}_dm.png"
+                )
 
-    return problems, [f"清单状态 {status}；{manifest['file_count']} 个文件，{manifest['accepted_regions']} 个区域，结果表 {len(rows)} 行"] + [f"  {column}: {manifest[f'{column}_counts']}" for column in STATUS_COLUMNS] + [f"  记录的参数: {json.dumps(manifest['parameters'], ensure_ascii=False)}"] + notes
+    return problems, (
+        [f"清单状态 {status}；{manifest['file_count']} 个文件，{manifest['accepted_regions']} 个区域，结果表 {len(rows)} 行"]
+        + [f"  {column}: {manifest[f'{column}_counts']}" for column in STATUS_COLUMNS]
+        + [f"  记录的参数: {json.dumps(manifest['parameters'], ensure_ascii=False)}"]
+        + notes
+    )
 
 
 if __name__ == "__main__":
