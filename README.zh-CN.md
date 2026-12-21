@@ -427,7 +427,7 @@ rm_search_min, rm_search_max, rm_significance_threshold
 
 `after.burst_sync_rm` 读取 H5 `attrs["bursts"]`，应用通道级 RFI 掩码，叠加一种与 PA 无关的统计量 `time_pa_power`：每个入选时间采样的法拉第功率 `|F(RM)|^2` 除以所在 burst 单个采样的脉冲外 Q/U 噪声方差，再对采样和 burst 求和。
 
-时间采样只按 Stokes I 选取，规则与单 burst 分析相同：检测框内平滑轮廓达到 `--min-time-snr`（默认 3）的采样入选，峰值低于 `--min-peak-snr`（默认 3）的 burst 不参与。
+时间采样只按 Stokes I 选取，规则与单 burst 分析相同：检测框内平滑轮廓达到 `--min-time-snr`（默认 7）的采样入选，峰值低于 `--min-peak-snr`（默认 7）的 burst 不参与。
 
 每次 off-pulse 试验为每个 burst 抽取同样数量的采样，构造同一统计量，并记录整个 RM 范围内的最大鲁棒 z，因此经验 `p = (超过次数 + 1) / (试验次数 + 1)` 已计入搜索范围。`p <= 0.05` 时状态为 `detected`，峰值落在范围边界时为 `boundary_peak`；其余为 `not_detected`（`--n-null 0` 时为 `null_not_run`）。每次运行输出 `burst_sync_rm.png`、`summary.json`、`curves.npz` 和 `selected_bursts.csv`；没有合格 burst 时只写状态为 `no_eligible_components` 的 `summary.json`。在内存中预处理数据的脚本通过 `load_file_components`、`stack_search` 和 `write_plot` 调用同样的步骤。
 

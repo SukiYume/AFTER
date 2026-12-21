@@ -427,7 +427,7 @@ Analysis uses all I/Q/U/V planes for four-product RFI and I for two-product RFI.
 
 `after.burst_sync_rm` reads H5 `attrs["bursts"]`, applies channel-level RFI masks, and stacks one PA-independent statistic, `time_pa_power`: the Faraday power `|F(RM)|^2` of every selected time sample, divided by that burst's single-sample off-pulse Q/U noise variance and summed over samples and bursts.
 
-Time samples are selected from Stokes I alone with the single-burst rule: inside each detection box, samples whose smoothed profile reaches `--min-time-snr` (default 3) are kept, and bursts with a peak below `--min-peak-snr` (default 3) are dropped.
+Time samples are selected from Stokes I alone with the single-burst rule: inside each detection box, samples whose smoothed profile reaches `--min-time-snr` (default 7) are kept, and bursts with a peak below `--min-peak-snr` (default 7) are dropped.
 
 Each off-pulse trial draws the same number of samples per burst, builds the same statistic, and records its maximum robust z over the whole RM range, so the search range enters the empirical `p = (exceedances + 1) / (n_null + 1)`. `p <= 0.05` gives `detected`, or `boundary_peak` when the peak sits on a range edge; otherwise the status is `not_detected` (`null_not_run` with `--n-null 0`). Each run writes `burst_sync_rm.png`, `summary.json`, `curves.npz`, and `selected_bursts.csv`; a run without eligible bursts writes only `summary.json` with `status="no_eligible_components"`. Scripts that preprocess data in memory call the same steps through `load_file_components`, `stack_search`, and `write_plot`.
 

@@ -33,6 +33,8 @@ from .burst_pol import MAD_TO_SIGMA, build_automatic_rm_grid
 from .rfi import cal_rfi, robust_channel_mask
 
 P_THRESHOLD     = 0.05  # 经验 p 值不超过它算检出
+MIN_TIME_SNR    = 7.0   # 入选时间采样点的平滑 Stokes I 信噪比下限；低信噪比点等权叠加会稀释偏振信号
+MIN_PEAK_SNR    = 7.0   # 分量的 Stokes I 峰值信噪比下限，与 MIN_TIME_SNR 相同，避免峰值不过线的分量只留一个弱点
 NULL_OVERSAMPLE = 4.0   # 零分布 RM 网格在一个 RMSF 半高宽内的间隔数，比正式网格粗以减少计算
 RFI_SIGMA       = 6.0   # 重算 RFI 时局部稳健通道统计的阈值
 RFI_WINDOW      = 31    # 局部通道统计的频率窗口宽度，通道数
@@ -309,8 +311,8 @@ if __name__ == "__main__":
     parser.add_argument("--rm-max", type=float, default=50_000.0, help="RM 上限")
     parser.add_argument("--n-null", type=int, default=1_000, help="经验零分布的试验次数；0 表示不做")
     parser.add_argument("--seed", type=int, default=12_110_200, help="零分布抽样的随机种子")
-    parser.add_argument("--min-time-snr", type=float, default=3.0, help="入选时间采样点的平滑 Stokes I 信噪比下限")
-    parser.add_argument("--min-peak-snr", type=float, default=3.0, help="Stokes I 峰值信噪比低于这个值的分量不参与")
+    parser.add_argument("--min-time-snr", type=float, default=MIN_TIME_SNR, help="入选时间采样点的平滑 Stokes I 信噪比下限")
+    parser.add_argument("--min-peak-snr", type=float, default=MIN_PEAK_SNR, help="Stokes I 峰值信噪比低于这个值的分量不参与")
     parser.add_argument("--freq-min", type=float, default=None, help="使用的最低频率，MHz")
     parser.add_argument("--freq-max", type=float, default=None, help="使用的最高频率，MHz")
     parser.add_argument("--min-channels", type=int, default=32, help="每个分量至少需要的可用通道数")
