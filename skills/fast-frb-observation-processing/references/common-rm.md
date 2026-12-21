@@ -2,42 +2,35 @@
 
 Detailed reference for multi-burst joint RM measurement. Basic command and entry rules live in Section 7 of `SKILL.md`.
 
-## Method and selection defaults
+## Method
 
-- **Input**: labeled `npol=4` calibrated H5 files (`attrs["bursts"]`). Each accepted region is a component; `npol=2` files are skipped with a recorded reason.
-- **Channel RFI**: union of stored calibration/detection channel masks, recalculated all-Stokes channel mask, and robust local channel mask (`--stored-masks-only` skips recalculation; `--rfi-fft` switches recalculation to FFT). Pixel masks are not applied.
-- **Time-sample selection (Stokes I only)**: candidate samples above `--min-time-snr` (default `5.0`) from components above `--min-peak-snr` (default `5.0`) are ranked across all components; the retained prefix maximizes `sum(I_sample_S/N^2) / sqrt(n_selected)`. Because selection is per sample, all retained samples can come from a single bright component — always report the actual contributing component count.
-- **Two PA-independent statistics**:
-  - `time_pa_power`: sum over components and selected time samples of `|F_bt(RM)|^2` normalized by per-time Q/U noise variance.
-  - `linear_degree_stack`: fixed-weight stack of robustly standardized per-component RM-vs-linear-degree curves (`--curve-weighting equal` default, or `peak-snr` capped by `--max-weight-ratio 4.0`).
-- **RM grid and null trials**: RM grid spacing is derived automatically from the widest effective `lambda^2` span (8 samples per RMSF FWHM). Off-pulse null trials (`--n-null 1000`, `--seed 12110200`) preserve per-component sample counts and channel masks and calibrate look-elsewhere empirical p-values inside each pre-declared `--test-window NAME:LOW:HIGH`.
+- **Input**: labeled `npol=4` calibrated H5 files (`attrs["bursts"]`). Each accepted region is a component. Files with `npol=2` or without `attrs["bursts"]` are skipped with a recorded warning.
+- **Channel RFI**: union of stored calibration/detection channel masks, channels with non-finite I/Q/U, and (unless `--stored-masks-only`) channels recalculated from off-pulse data with `cal_rfi` on every Stokes plane plus `robust_channel_mask`. `--rfi-fft` switches the recalculation to the FFT method. Pixel masks are not applied.
+- **Time-sample selection (Stokes I only)**: inside each detection box, the frequency-averaged Stokes-I profile minus its off-pulse mean is smoothed with `[0.25, 0.5, 0.25]`; samples with S/N `>= --min-time-snr` (default `3.0`) are kept. Components whose peak S/N is below `--min-peak-snr` (default `3.0`) are dropped. Selection never uses Q, U, or the RM curve.
+- **Statistic**: `time_pa_power` is the sum over components and selected time samples of `|F(RM)|^2` divided by that component's single-sample off-pulse Q/U noise variance. Each sample may carry its own PA.
+- **RM grid**: spacing derived automatically from the widest effective `lambda^2` span (8 samples per RMSF FWHM).
+- **Empirical null**: each trial draws, per component, the same number of off-pulse samples without replacement, builds the same `time_pa_power` on a coarser grid (4 samples per RMSF FWHM), and records the maximum robust z over the whole RM range, so the look-elsewhere factor is included. `p = (exceedances + 1) / (n_null + 1)`.
 
-## Optional CLI flags (change only when requested)
+## CLI flags (change only when requested)
 
 | Flag | Default | Purpose |
 |---|---|---|
-| `--recursive` / `--file-list <txt>` | off / none | Scan nested directories or select an explicit list of H5 paths (one per line). |
-| `--run-label <str>` | none | Label written into summary tables, JSON, and figure title. |
-| `--test-window NAME:LOW:HIGH` | full grid | Repeatable pre-declared RM search window for empirical p-values. |
-| `--n-null <int>` / `--null-pool-size <int>` | `1000` / `0` | Number of off-pulse trials (`0` disables null) and max off-pulse pool per component (`0` = all). |
-| `--min-time-snr` / `--min-peak-snr` | `5.0` / `5.0` | Stokes-I sample and component S/N floors. |
-| `--max-bursts <int>` | none | Retain only the top-N components by Stokes-I peak S/N. |
+| `--recursive` / `--file-list <txt>` | off / none | Scan nested directories or select an explicit list of H5 paths (one per line, absolute or relative to `--cal-dir`). |
+| `--rm-min` / `--rm-max` | `-50000` / `50000` | Blind RM search range (rad m^-2). |
+| `--n-null` / `--seed` | `1000` / `12110200` | Off-pulse trials (`0` disables the null) and random seed. |
+| `--min-time-snr` / `--min-peak-snr` | `3.0` / `3.0` | Stokes-I sample and component S/N floors. |
 | `--freq-min` / `--freq-max` / `--min-channels` | none / none / `32` | Frequency bounds (MHz) and minimum usable channels per component. |
-| `--curve-weighting` / `--max-weight-ratio` | `equal` / `4.0` | Weighting for `linear_degree_stack`. |
+| `--stored-masks-only` / `--rfi-fft` | off / off | Skip RFI recalculation, or recalculate with the FFT method. |
 | `--load-workers <int>` | `1` | Parallel processes for loading H5s and recomputing RFI. |
 
-## Expected artifacts and summary statuses
+## Artifacts and statuses
 
-Always written: `run_summary.json`, `run_manifest.json`, `burst_sync_rm_summary.csv`, `burst_sync_rm_summary.txt`, `selected_bursts.csv`, `time_sample_selection.csv`, `leave_one_burst_out.csv`, and `burst_sync_rm.png`. Eligible runs also write `burst_sync_rm_curves.npz`; completed null runs (`--n-null > 0`) add `offpulse_null_maxima.npz` and `offpulse_pool_indices.npz`.
+A run with eligible components writes `burst_sync_rm.png` (per-sample `time_pa_power` heat map, combined robust-z curve, null histogram with the 95th-percentile line), `summary.json` (parameters, components, peak RM and robust z, highest peak more than one RMSF FWHM away, empirical p, status), `curves.npz` (`rm_grid`, `time_pa_power`, `null_maxima`), and `selected_bursts.csv` (per-component peak S/N, selected samples, channels, band, off-pulse sample count). Without eligible components only `summary.json` is written. Scripts that dedisperse, rebin, or drop components in memory can pass an in-memory H5 (`io.BytesIO` with a `name`) to `load_file_components`, filter the returned components, then call `stack_search(bursts, rm_min, rm_max, n_null, seed)` and `write_plot`; the command line runs the same three steps.
 
-| `run_summary.json` status | Meaning |
+| `summary.json` status | Meaning |
 |---|---|
-| `robust_both_methods` | Both statistics reach empirical `p <= 0.01` and peaks agree within 1 RMSF FWHM in the primary window. |
-| `marginal_both_methods` | Consistent peaks within 1 RMSF FWHM with both `p <= 0.05`. |
-| `both_methods_peak_disagreement` | Both reach `p <= 0.01`, but peaks differ by > 1 RMSF FWHM; report the disagreement. |
-| `one_method_detected_consistent` / `one_method_detected_peak_disagreement` | Only one statistic reaches `p <= 0.01`; report which method detected and peak agreement. |
-| `no_robust_detection` | Completed tests below detection thresholds under the declared settings. |
-| `null_not_run` | Run executed with `--n-null 0`; no empirical p-values available. |
-| `no_eligible_components` | No components passed selection/NPOL/channel gates; inspect `warnings` and input `npol`. |
-
-When only one component contributes all selected samples, `leave_one_burst_out.csv` is header-only by design.
+| `detected` | `p <= 0.05` and the peak lies inside the search range. |
+| `boundary_peak` | `p <= 0.05` but the peak sits on a search boundary; widen or review the RM range. |
+| `not_detected` | `p > 0.05` under the recorded settings. |
+| `null_not_run` | Run executed with `--n-null 0`; no empirical p-value. |
+| `no_eligible_components` | No component passed the NPOL, label, channel, or Stokes-I gates; inspect `warnings`. |

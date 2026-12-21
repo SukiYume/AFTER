@@ -38,7 +38,7 @@ Inspect existing files, catalogs, and H5/FITS metadata yourself before asking. O
 | 3. Detect | Calibrated H5 | Calibrated directory path | `--mode` (`semi-auto` default), `--conf` (`0.25`), `--max-horizontal-aspect` (`3.0`), model (`models/best_model_yolo11n_ema.pth`) |
 | 4. Analyze | Labeled calibrated H5 | Calibrated directory path | `--dm-range` (`5`; CLI default `10`), `--dm-step` (`0.1`), `--rm-min`/`--rm-max` (`-1000..1000` for `npol=4`, or wider if high \|RM\| is expected; CLI default `±50000`), `--seed` (`42`) |
 | 5. Dashboard | `burst_results.csv` | CSV path; carry `source`, `date`, and `--reference-dm` from prior stage or H5 `attrs["dm"]` (`burst_dashboard.py` infers only source/date from non-empty CSV, not DM) | `--rm-significance-threshold` (`5`), `--top-n` (`10`) |
-| Optional: Sync RM | Labeled `npol=4` calibrated H5s | Calibrated dir (and `--recursive` or `--file-list` if multi-date/subset), new `--output-dir`, science `--rm-min`/`--rm-max` and any pre-declared `--test-window` | `--n-null` (`1000`), `--min-time-snr` (`5`), `--min-peak-snr` (`5`), `--curve-weighting` (`equal`), `--load-workers` (`1`) |
+| Optional: Sync RM | Labeled `npol=4` calibrated H5s | Calibrated dir (and `--recursive` or `--file-list` if multi-date/subset), new `--output-dir`, science `--rm-min`/`--rm-max` | `--n-null` (`1000`), `--min-time-snr` (`3`), `--min-peak-snr` (`3`), `--freq-min`/`--freq-max`, `--load-workers` (`1`) |
 
 **Defaults rule:** When the user says "use defaults", apply the defaults listed in the last column above (for Stage 4 `npol=4`, use `--dm-range 5 --dm-step 0.1 --rm-min -1000 --rm-max 1000` unless the source is known to have higher |RM|). Never invent or apply a generic default for **RA/DEC** or **DM** — they must match the actual source (from the user, a verified catalog row, or existing cut/cal H5 attributes; confirm once if a local catalog DM differs or is ambiguous).
 
@@ -154,7 +154,7 @@ Run `after.burst_analysis` with the confirmed DM and RM bounds (`--rm-min`/`--rm
 python -m after.burst_analysis --cal-dir <cal-root>/<FRB>/<date> --output-dir <analysis>/<FRB>/<date> --dm-range 5 --dm-step 0.1 --rm-min -1000 --rm-max 1000 --seed 42
 ```
 
-Add `--target-down-time` / `--target-down-freq` (integer multiples of saved factors) or `--rfi-pixel-mask` only when requested.
+Add `--target-down-time` / `--target-down-freq` (integer multiples of saved factors), `--rfi-pixel-mask`, or a different RM time gate (`--rm-peak-fraction`, default `0.2`; `--rm-min-time-snr`, default `3`) only when requested.
 
 **Check once after analysis:**
 
@@ -179,10 +179,10 @@ Confirm the HTML file exists and is non-empty, then deliver a concise report cov
 Use `after.burst_sync_rm` when combining multiple labeled `npol=4` bursts (e.g., weak individual bursts or multi-epoch bursts) to search for a shared RM with off-pulse empirical false-alarm tests. It reads `attrs["bursts"]` directly from calibrated H5 files and does not require `burst_analysis`.
 
 ```bash
-python -m after.burst_sync_rm --cal-dir <cal-root>/<FRB>/<date> --output-dir <run-root>/joint_rm/<FRB>/<date> --rm-min -1000 --rm-max 1000 --test-window full:-1000:1000 --n-null 1000
+python -m after.burst_sync_rm --cal-dir <cal-root>/<FRB>/<date> --output-dir <run-root>/joint_rm/<FRB>/<date> --rm-min -1000 --rm-max 1000 --n-null 1000
 ```
 
-- `--output-dir` must not already exist. Add `--recursive` when spanning multiple date directories under `<cal-root>/<FRB>`, or pass `--file-list <txt>` (one H5 path per line) to select specific files; add `--load-workers 4` for large batches and `--run-label <label>` to tag the outputs.
-- Set `--rm-min`/`--rm-max` for the science case (CLI default is `±50000`; confirm RM range if unknown) and declare all `--test-window NAME:LOW:HIGH` windows before inspecting results. Check the Stage 2 channel-width depolarization note if `|RM| > 4500 rad m^-2` at 512 saved channels.
+- `--output-dir` must not already exist. Add `--recursive` when spanning multiple date directories under `<cal-root>/<FRB>`, or pass `--file-list <txt>` (one H5 path per line) to select specific files; add `--load-workers 4` for large batches.
+- Set `--rm-min`/`--rm-max` for the science case before inspecting results (CLI default is `±50000`; confirm RM range if unknown); the whole range is searched blind. Check the Stage 2 channel-width depolarization note if `|RM| > 4500 rad m^-2` at 512 saved channels.
 - Two-product (`npol=2`) files are skipped automatically with a recorded reason.
-- **Verify and report:** read `run_summary.json` (and `run_manifest.json` if needed) and inspect `burst_sync_rm.png`. Report both PA-independent statistics (`time_pa_power` and `linear_degree_stack`), peak RMs, empirical p-values per window, contributing burst/sample counts, leave-one-out stability (`leave_one_burst_out.csv`), and the full summary status. See [references/common-rm.md](references/common-rm.md) for status definitions, expected artifacts, and advanced selection/weighting options.
+- **Verify and report:** read `summary.json` and inspect `burst_sync_rm.png`. Report the `time_pa_power` peak RM, peak robust z, empirical p, contributing component and sample counts, and the status (`detected` means `p <= 0.05` with the peak inside the range). See [references/common-rm.md](references/common-rm.md) for the selection rule, status definitions, artifacts, and optional flags.

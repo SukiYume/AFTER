@@ -173,7 +173,7 @@ def plot_dynamic_spectrum(stokes_I, freq, time_reso, burst_regions, save_path):
 #   peak_fraction : 采样点要高于主峰的这个比例
 #   min_snr       : 采样点还要高于这么多倍噪声
 #   return        : mask 是 (时间,) 的 bool，多峰信号可以不连续；info 是峰值位置、峰值信噪比、噪声、阈值和入选点数
-def select_strong_time_samples(stokes_I, freq_index, noise_mask, burst_region, peak_fraction=0.5, min_snr=5.0):
+def select_strong_time_samples(stokes_I, freq_index, noise_mask, burst_region, peak_fraction=0.2, min_snr=3.0):
 
     nsamp = stokes_I.shape[0]
     mask  = np.zeros(nsamp, dtype=bool)
@@ -259,7 +259,7 @@ def analyze_one_file(
     cal_h5_path, output_dir,
     rfi_fft=False, rfi_channel_only=True, rfi_channel_sigma=6.0, rfi_channel_window=31, rfi_channel_grow=1,
     dm_range=10.0, dm_step=0.1, dm_snr_threshold=5.0,
-    rm_min=-50000, rm_max=50000, rm_peak_fraction=0.5, rm_min_time_snr=5.0,
+    rm_min=-50000, rm_max=50000, rm_peak_fraction=0.2, rm_min_time_snr=3.0,
     rm_freq_min=None, rm_freq_max=None,
     strongest_burst_only=False, n_boot=200, rng=None,
     target_down_time=None, target_down_freq=None, baseline_smooth_fraction=0.05,
@@ -534,8 +534,8 @@ if __name__ == "__main__":
     parser.add_argument("--dm-snr-threshold", default=5.0, type=float, help="DM 拟合中压低弱试验 DM 的信噪比阈值")
     parser.add_argument("--rm-min", default=-50000, type=float, help="RM 下限；网格步长由有效 lambda^2 覆盖自动计算")
     parser.add_argument("--rm-max", default=50000, type=float, help="RM 上限；网格步长由有效 lambda^2 覆盖自动计算")
-    parser.add_argument("--rm-peak-fraction", default=0.5, type=float, help="RM 时间门的主峰分数阈值 (默认 0.5)")
-    parser.add_argument("--rm-min-time-snr", default=5.0, type=float, help="RM 时间门的最低 I 轮廓 S/N (默认 5)")
+    parser.add_argument("--rm-peak-fraction", default=0.2, type=float, help="RM 时间门的主峰分数阈值 (默认 0.2)")
+    parser.add_argument("--rm-min-time-snr", default=3.0, type=float, help="RM 时间门的最低 I 轮廓 S/N (默认 3)")
     parser.add_argument("--rm-freq-min", default=None, type=float, help="RM 专用最低频率 MHz (默认使用检测框下限)")
     parser.add_argument("--rm-freq-max", default=None, type=float, help="RM 专用最高频率 MHz (默认使用检测框上限)")
     parser.add_argument("--strongest-burst-only", action="store_true", help="每个 H5 只分析峰值 S/N 最高的检测区域")

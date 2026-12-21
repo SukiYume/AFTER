@@ -253,8 +253,9 @@ def plot_polarization(PAT, PAV, PAE, profile_I, profile_L, profile_V, stokes_I_2
 #   burst_idx  : 爆发编号，用于文件名
 #   rm_min     : RM 搜索下界，rad m^-2；网格步长由有效通道的 λ² 覆盖自动计算
 #   rm_max     : RM 搜索上界
+#   make_plots : False 时只返回测量结果，不保存 burst<编号>_rm.png 和 burst<编号>_pol.png
 #   return     : scalars 是结果表一行用的标量；pa_arrays 是合并图用的轮廓数组（长度都是时间采样点数，PAV、PAE 在爆发时段外是 NaN）
-def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask, output_dir, burst_idx, rm_min=-50000, rm_max=50000):
+def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask, output_dir, burst_idx, rm_min=-50000, rm_max=50000, make_plots=True):
 
     # 1. 取出爆发采样点和有效通道，NaN 补 0 后送进 RM 合成；burst_mask 可以不连续，必须用布尔索引
     if not np.any(burst_mask): raise ValueError("burst_mask 没有有效时间采样点")
@@ -279,14 +280,15 @@ def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask,
     rm_err               = float(rm_grid_info["rmsf_fwhm"] / (2.0 * max(snr_pol, 1.0))) if rm_significance >= RM_SIGNIFICANCE_THRESHOLD else float("nan")
     if np.isnan(rm_err): print(f"    RM 峰值不显著 (significance={rm_significance:.1f}), 结果可能不可靠")
     rm_status, rm_error_reason = rm_measurement_status(rm_best, rm_err, rm_significance, rm_min, rm_max, rm_grid_info["rm_step"])
-    plt.figure(figsize=(5, 4))
-    plt.plot(rm_list, linear_pol * 100, color="royalblue", alpha=0.7)
-    plt.axvline(rm_best, color="red", ls="--", alpha=0.7, label=f"RM={rm_best:.1f}")
-    plt.xlabel("RM (rad/m$^2$)")
-    plt.ylabel("Degree of Linear Polarization (%)")
-    plt.legend()
-    plt.savefig(os.path.join(output_dir, f"burst{burst_idx}_rm.png"), format="png", dpi=300, bbox_inches="tight")
-    plt.close()
+    if make_plots:
+        plt.figure(figsize=(5, 4))
+        plt.plot(rm_list, linear_pol * 100, color="royalblue", alpha=0.7)
+        plt.axvline(rm_best, color="red", ls="--", alpha=0.7, label=f"RM={rm_best:.1f}")
+        plt.xlabel("RM (rad/m$^2$)")
+        plt.ylabel("Degree of Linear Polarization (%)")
+        plt.legend()
+        plt.savefig(os.path.join(output_dir, f"burst{burst_idx}_rm.png"), format="png", dpi=300, bbox_inches="tight")
+        plt.close()
 
     # 4. 按最优 RM 对全部通道做法拉第反旋转，再算 PA 轮廓和偏振度
     PA     = 2 * rm_best * wave**2
@@ -295,7 +297,7 @@ def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask,
 
     PAT, PAV, PAE, prof_I, prof_L, prof_V, rms_norm = calc_pa_profile(I, Q_corr, U_corr, V, burst_mask, freq_index, noise_mask)
     lin_frac, lin_err, circ_frac, circ_err          = calc_pol_fractions(prof_I, prof_L, prof_V, burst_mask, rms_norm)
-    plot_polarization(PAT, PAV, PAE, prof_I, prof_L, prof_V, I, freq, time_reso, os.path.join(output_dir, f"burst{burst_idx}_pol.png"))
+    if make_plots: plot_polarization(PAT, PAV, PAE, prof_I, prof_L, prof_V, I, freq, time_reso, os.path.join(output_dir, f"burst{burst_idx}_pol.png"))
 
     scalars = {
         "rm_status"                 : rm_status,

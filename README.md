@@ -255,7 +255,7 @@ The single HTML file opens locally and can be printed to PDF. Figures are embedd
 
 ### Optional: search a common RM
 
-Use `after.burst_sync_rm` to combine selected time samples from labeled, four-product calibrated H5 files. Choose an unused output directory and scientifically justified RM bounds. Add `--recursive` when the input spans nested observation directories, and declare any additional test windows before inspecting their results.
+Use `after.burst_sync_rm` to combine selected time samples from labeled, four-product calibrated H5 files. Choose an unused output directory and scientifically justified RM bounds; the whole range is searched blind. Add `--recursive` when the input spans nested observation directories.
 
 ```bash
 python -m after.burst_sync_rm \
@@ -263,11 +263,10 @@ python -m after.burst_sync_rm \
   --output-dir /path/to/after_runs/joint_rm/FRBXXXX/YYYYMMDD \
   --rm-min -1000 \
   --rm-max 1000 \
-  --test-window full:-1000:1000 \
   --n-null 1000
 ```
 
-The [common-RM contract](#common-rm-measurements) defines the two statistics, sample selection, and empirical false-alarm tests.
+The [common-RM contract](#common-rm-measurements) defines the statistic, sample selection, and empirical false-alarm test.
 
 ## Batch inputs and options
 
@@ -416,21 +415,21 @@ rm_search_min, rm_search_max, rm_significance_threshold
 
 Intensity validation requires usable channels in the accepted band, at least two finite background samples with positive variance, and a finite burst profile. Invalid data retain a row with `properties_status="invalid"`, a reason and NaN measurements; DM/polarization skip the invalid input. Completed computations use `ok`; exceptions use `failed`; two-product polarization uses `unavailable`. Each field retains its own status.
 
-`rm_status` separates `detected`, `not_detected`, `boundary_peak`, `invalid`, `failed`, and `unavailable`. `pol_status="ok"` describes a completed computation. A completed search below the current RM significance threshold of 5 yields `not_detected` within the recorded range and data conditions. Significant edge peaks require range review. The individual-RM significance measures contrast against robust RM-curve scatter; common-RM empirical false-alarm tests have their own recorded null calibration and search windows.
+`rm_status` separates `detected`, `not_detected`, `boundary_peak`, `invalid`, `failed`, and `unavailable`. `pol_status="ok"` describes a completed computation. A completed search below the current RM significance threshold of 5 yields `not_detected` within the recorded range and data conditions. Significant edge peaks require range review. The individual-RM significance measures contrast against robust RM-curve scatter; the common-RM empirical false-alarm test calibrates the whole searched RM range with off-pulse trials.
 
 Analysis estimates a background that varies over time separately for each Stokes plane and frequency channel. Gaussian weighted means use finite off-burst samples; linear interpolation bridges burst intervals. The default Gaussian sigma is 5% of the file duration. `--baseline-smooth-fraction 0` selects a constant off-burst mean. `baseline_profile.csv` records the Stokes-I background and residual profiles, and the manifest records the method and smoothing fraction. Noise and RFI scale estimates retain their robust median/MAD statistics.
 
-Analysis uses all I/Q/U/V planes for four-product RFI and I for two-product RFI. Stored and recalculated channel flags plus robust local channel flags form the default channel-only mask; `--rfi-pixel-mask` adds a pixel mask. Flux and fluence use the complete accepted time interval and valid burst band. Individual RM and polarization use strong Stokes-I samples and any requested narrower RM frequency range.
+Analysis uses all I/Q/U/V planes for four-product RFI and I for two-product RFI. Stored and recalculated channel flags plus robust local channel flags form the default channel-only mask; `--rfi-pixel-mask` adds a pixel mask. Flux and fluence use the complete accepted time interval and valid burst band. Individual RM and polarization use the box samples whose smoothed Stokes-I profile exceeds both 0.2 of the box peak (`--rm-peak-fraction`) and 3 times the noise (`--rm-min-time-snr`); the peak sample alone is kept when no sample passes. Any requested narrower RM frequency range applies as well.
 
 `analysis_manifest.json` records the run status, parameters, analyzed files, counts, and result states. Starting analysis invalidates the previous CSV in that output directory. Accepted empty lists in every H5 produce a header-only CSV and `status="no_bursts"`; missing labels produce a failed run. The dashboard checks the manifest status and shows explicit summaries for zero results or invalid measurements.
 
 ### Common-RM measurements
 
-`after.burst_sync_rm` reports a per-time-sample PA-independent power sum (`time_pa_power`) and a fixed-weight stack of standardized per-burst RM–linear-polarization curves (`linear_degree_stack`). It reads H5 `attrs["bursts"]` and applies channel-level RFI masks.
+`after.burst_sync_rm` reads H5 `attrs["bursts"]`, applies channel-level RFI masks, and stacks one PA-independent statistic, `time_pa_power`: the Faraday power `|F(RM)|^2` of every selected time sample, divided by that burst's single-sample off-pulse Q/U noise variance and summed over samples and bursts.
 
-Stokes-I samples above the absolute `--min-time-snr` floor are ranked across all bursts. The retained prefix maximizes `sum(I_sample_S/N**2) / sqrt(n_selected)` using Stokes I alone. The selected time samples can come from several bursts or a single bright burst. The `both_methods` part of a status name identifies the two RM statistics; the full status records their detection and peak-agreement outcomes. Contributing-burst counts are recorded separately.
+Time samples are selected from Stokes I alone with the single-burst rule: inside each detection box, samples whose smoothed profile reaches `--min-time-snr` (default 3) are kept, and bursts with a peak below `--min-peak-snr` (default 3) are dropped.
 
-`time_sample_selection.csv` records every candidate sample, and `leave_one_burst_out.csv` reports component influence. Off-pulse trials preserve the selected sample count per burst and channel masks, accounting for the look-elsewhere effect within each declared RM window. Both RM analysis paths derive grid spacing from the narrowest RMSF implied by their selected effective wavelength-squared coverage.
+Each off-pulse trial draws the same number of samples per burst, builds the same statistic, and records its maximum robust z over the whole RM range, so the search range enters the empirical `p = (exceedances + 1) / (n_null + 1)`. `p <= 0.05` gives `detected`, or `boundary_peak` when the peak sits on a range edge; otherwise the status is `not_detected` (`null_not_run` with `--n-null 0`). Each run writes `burst_sync_rm.png`, `summary.json`, `curves.npz`, and `selected_bursts.csv`; a run without eligible bursts writes only `summary.json` with `status="no_eligible_components"`. Scripts that preprocess data in memory call the same steps through `load_file_components`, `stack_search`, and `write_plot`.
 
 ## Repository layout
 

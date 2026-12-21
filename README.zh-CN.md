@@ -255,7 +255,7 @@ python -m after.burst_dashboard \
 
 ### 可选：搜索共同 RM
 
-`after.burst_sync_rm` 合并已标注四路定标 H5 中选定的时间采样点。运行时使用尚未创建的输出目录，并根据科学问题设置 RM 边界。输入包含嵌套观测目录时增加 `--recursive`；额外检验窗口在查看结果前声明。
+`after.burst_sync_rm` 合并已标注四路定标 H5 中选定的时间采样点。运行时使用尚未创建的输出目录，并根据科学问题设置 RM 边界，整个范围盲搜。输入包含嵌套观测目录时增加 `--recursive`。
 
 ```bash
 python -m after.burst_sync_rm \
@@ -263,11 +263,10 @@ python -m after.burst_sync_rm \
   --output-dir /path/to/after_runs/joint_rm/FRBXXXX/YYYYMMDD \
   --rm-min -1000 \
   --rm-max 1000 \
-  --test-window full:-1000:1000 \
   --n-null 1000
 ```
 
-两种统计量、采样选择与经验误报检验见[共同 RM 测量](#共同-rm-测量)。
+统计量、采样选择与经验误报检验见[共同 RM 测量](#共同-rm-测量)。
 
 ## 批处理输入与选项
 
@@ -416,21 +415,21 @@ rm_search_min, rm_search_max, rm_significance_threshold
 
 流量性质要求标注频带有有效通道、至少两个有限背景样本、正的背景方差和有限的爆发时间轮廓。无效数据保留结果行，`properties_status` 为 `invalid`，测量值为 NaN，同时记录原因并跳过该区域的 DM/偏振搜索。计算完成使用 `ok`，异常使用 `failed`，两路产品的偏振使用 `unavailable`。每项测量分别保留自身状态。
 
-`rm_status` 区分 `detected`、`not_detected`、`boundary_peak`、`invalid`、`failed` 和 `unavailable`。`pol_status="ok"` 表示计算过程完成。在记录的范围与数据条件下，完成搜索但低于当前显著性阈值 5 时使用 `not_detected`；显著峰落在边界时需要复核搜索范围。单 burst RM 显著性衡量相对 RM 曲线鲁棒散布的峰值对比度；共同 RM 的经验误报检验使用其独立记录的背景试验和搜索窗口。
+`rm_status` 区分 `detected`、`not_detected`、`boundary_peak`、`invalid`、`failed` 和 `unavailable`。`pol_status="ok"` 表示计算过程完成。在记录的范围与数据条件下，完成搜索但低于当前显著性阈值 5 时使用 `not_detected`；显著峰落在边界时需要复核搜索范围。单 burst RM 显著性衡量相对 RM 曲线鲁棒散布的峰值对比度；共同 RM 的经验误报检验用 off-pulse 试验校准整个搜索 RM 范围。
 
 分析按 Stokes 和频率通道分别估计随时间变化的背景。高斯加权均值只使用有限的非 burst 样本，并以线性插值跨越 burst 区间。默认高斯 σ 为文件总时长的 5%；`--baseline-smooth-fraction 0` 使用非 burst 常数均值。`baseline_profile.csv` 保存 Stokes-I 背景和残差轮廓，清单记录方法及平滑比例。噪声和 RFI 强度估计保留鲁棒的 median/MAD 统计。
 
-分析阶段对四路输入使用 I/Q/U/V 检查 RFI，两路输入使用 I。已有、重算和局部鲁棒统计得到的坏通道取并集，形成默认的通道级掩码；`--rfi-pixel-mask` 增加逐像素掩码。流量和 fluence 使用完整接受时间窗与有效 burst 频带。单 burst RM 和偏振使用 Stokes-I 强时间样本，并可进一步限制 RM 频率范围。
+分析阶段对四路输入使用 I/Q/U/V 检查 RFI，两路输入使用 I。已有、重算和局部鲁棒统计得到的坏通道取并集，形成默认的通道级掩码；`--rfi-pixel-mask` 增加逐像素掩码。流量和 fluence 使用完整接受时间窗与有效 burst 频带。单 burst RM 和偏振使用检测框内平滑 Stokes-I 轮廓同时高于框内峰值 0.2 倍（`--rm-peak-fraction`）和 3 倍噪声（`--rm-min-time-snr`）的时间样本；没有样本过线时只保留峰值样本。另可进一步限制 RM 频率范围。
 
 `analysis_manifest.json` 记录运行状态、参数、分析过的文件、数量和结果状态。新一轮分析启动时，该输出目录的旧 CSV 失效。所有 H5 都已接受空标注时，输出只有表头的 CSV，清单状态为 `no_bursts`；缺少标注时记录运行失败。面板检查清单的状态，并为零结果或无效测量显示明确摘要。
 
 ### 共同 RM 测量
 
-`after.burst_sync_rm` 输出逐时间采样、与 PA 无关的功率和 `time_pa_power`，以及将各 burst 的 RM–线偏振度曲线标准化后按固定权重叠加的 `linear_degree_stack`。脚本读取 H5 `attrs["bursts"]`，并应用通道级 RFI 掩码。
+`after.burst_sync_rm` 读取 H5 `attrs["bursts"]`，应用通道级 RFI 掩码，叠加一种与 PA 无关的统计量 `time_pa_power`：每个入选时间采样的法拉第功率 `|F(RM)|^2` 除以所在 burst 单个采样的脉冲外 Q/U 噪声方差，再对采样和 burst 求和。
 
-超过绝对 `--min-time-snr` 下限的 Stokes-I 样本在所有 burst 间统一排序，仅根据 Stokes I 保留使 `sum(I_sample_S/N**2) / sqrt(n_selected)` 最大的前缀。入选时间采样点可以来自多个 burst，也可以来自单个明亮 burst。状态名中的 `both_methods` 指两种 RM 统计量，完整状态记录检测结果与峰位一致性，参与的 burst 数量另有记录。
+时间采样只按 Stokes I 选取，规则与单 burst 分析相同：检测框内平滑轮廓达到 `--min-time-snr`（默认 3）的采样入选，峰值低于 `--min-peak-snr`（默认 3）的 burst 不参与。
 
-`time_sample_selection.csv` 记录全部候选采样，`leave_one_burst_out.csv` 记录各成分的影响。Off-pulse 检验保留每个 burst 的入选采样数和通道掩码，校正各预先声明 RM 窗口内的 look-elsewhere effect。两条 RM 分析路径都根据入选数据有效波长平方覆盖对应的最窄 RMSF 自动确定网格步长。
+每次 off-pulse 试验为每个 burst 抽取同样数量的采样，构造同一统计量，并记录整个 RM 范围内的最大鲁棒 z，因此经验 `p = (超过次数 + 1) / (试验次数 + 1)` 已计入搜索范围。`p <= 0.05` 时状态为 `detected`，峰值落在范围边界时为 `boundary_peak`；其余为 `not_detected`（`--n-null 0` 时为 `null_not_run`）。每次运行输出 `burst_sync_rm.png`、`summary.json`、`curves.npz` 和 `selected_bursts.csv`；没有合格 burst 时只写状态为 `no_eligible_components` 的 `summary.json`。在内存中预处理数据的脚本通过 `load_file_components`、`stack_search` 和 `write_plot` 调用同样的步骤。
 
 ## 仓库结构
 
