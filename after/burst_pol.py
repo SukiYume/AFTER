@@ -4,7 +4,7 @@
 #   1. RM 合成：在自动生成的 RM 网格上逐个反旋转 Q、U，沿频率求和后的线偏振度最大处是最优 RM。
 #   2. 用主峰相对三个最强竞争峰的对比度判定检出，保留相对曲线中位数的显著性作为辅助量。
 #   3. 按最优 RM 反旋转，沿频率平均得到 I、Q、U、V 的时间轮廓，计算 PA 及误差，并对线偏振做去偏修正。
-#   4. 爆发时段内求和得到线偏振度和圆偏振度。
+#   4. 由去偏线偏振轮廓的积分信噪比计算 RM 误差，给出线偏振度和圆偏振度。
 # 输出：analyze_pol 返回一行结果用的标量和合并图用的轮廓数组，并保存 burst<编号>_rm.png、burst<编号>_pol.png。
 
 import os
@@ -113,18 +113,12 @@ def rm_measurement_status(rm, rm_err, contrast, rm_min, rm_max, grid_step=0.0):
     return "detected", ""
 
 
-# 计算偏振信噪比和强度加权的中心频率
-#   I_burst : (爆发采样点, 频率) 的 Stokes I
-#   freq    : (频率,) 的频率轴，MHz
-#   noise_I : (噪声采样点, 频率) 的 Stokes I
-#   return  : snr 是爆发时段频率平均轮廓之和除以 sqrt(采样点数) 和噪声 rms；center_freq 单位 MHz
-def calc_pol_snr(I_burst, freq, noise_I):
+# 用爆发时段内各通道的平均正强度加权，返回中心频率（MHz）
+def intensity_center_freq(I_burst, freq):
 
-    rms     = float(np.nanstd(np.nanmean(noise_I, axis=1))) if noise_I.size > 0 and noise_I.shape[0] > 1 else 0.0
-    snr     = np.nansum(np.nanmean(I_burst, axis=1)) / np.sqrt(I_burst.shape[0]) / rms if rms > 0 else 0.0
     weights = np.clip(np.nanmean(I_burst, axis=0), 0, None)
 
-    return snr, np.average(freq, weights=weights) if np.sum(weights) > 0 else np.mean(freq)
+    return np.average(freq, weights=weights) if np.sum(weights) > 0 else np.mean(freq)
 
 
 # 计算 PA 轮廓和归一化的 Stokes 轮廓
@@ -133,7 +127,7 @@ def calc_pol_snr(I_burst, freq, noise_I):
 #   freq_mask  : (频率,) 的 bool，True 表示有效通道
 #   noise_mask : (时间,) 的 bool，True 表示噪声采样点
 #   return     : PAT 时间序号；PAV、PAE 是 PA 及误差（度），爆发时段外和误差过大的点是 NaN；
-#                profile_I、profile_L、profile_V 是除以 I 峰值后的轮廓；最后是归一化后的噪声 rms
+#                profile_I、profile_L、profile_V 和 I、线偏振噪声 rms、sigma_p 均按 I 峰值归一化
 def calc_pa_profile(I, Q, U, V, burst_mask, freq_mask, noise_mask):
 
     # 有效通道上的频率平均；归一化因子是 I 的峰值
@@ -177,7 +171,7 @@ def calc_pa_profile(I, Q, U, V, burst_mask, freq_mask, noise_mask):
         profile_L[low_snr]  = 0
         profile_L[~low_snr] = np.sqrt(np.clip(profile_L[~low_snr] ** 2 - sigma_p**2, 0, None))
 
-    return np.arange(I.shape[0], dtype=np.float64), PAV, PAE, profile_I / normfactor, profile_L / normfactor, profile_V / normfactor, rms / normfactor
+    return np.arange(I.shape[0], dtype=np.float64), PAV, PAE, profile_I / normfactor, profile_L / normfactor, profile_V / normfactor, rms / normfactor, sigma_p / normfactor
 
 
 # 计算爆发时段内的线偏振度和圆偏振度，返回 (线偏振度, 误差, 圆偏振度, 误差)，单位 %
@@ -260,11 +254,12 @@ def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask,
     # 1. 取出爆发采样点和有效通道，NaN 补 0 后送进 RM 合成；burst_mask 可以不连续，必须用布尔索引
     if not np.any(burst_mask): raise ValueError("burst_mask 没有有效时间采样点")
     if not np.any(freq_index): raise ValueError("freq_index 没有有效频率通道")
-    wave       = C_M_S / (freq * 1e6)  # 波长，m
-    burst_I    = np.nan_to_num(I[burst_mask][:, freq_index], nan=0.0)
-    burst_Q    = np.nan_to_num(Q[burst_mask][:, freq_index], nan=0.0)
-    burst_U    = np.nan_to_num(U[burst_mask][:, freq_index], nan=0.0)
-    burst_wave = wave[freq_index]
+    wave        = C_M_S / (freq * 1e6)  # 波长，m
+    burst_I     = np.nan_to_num(I[burst_mask][:, freq_index], nan=0.0)
+    burst_Q     = np.nan_to_num(Q[burst_mask][:, freq_index], nan=0.0)
+    burst_U     = np.nan_to_num(U[burst_mask][:, freq_index], nan=0.0)
+    burst_wave  = wave[freq_index]
+    center_freq = intensity_center_freq(burst_I, freq[freq_index])
 
     # 2. RM 合成
     rm_list, rm_grid_info = build_automatic_rm_grid(rm_min, rm_max, [burst_wave**2])
@@ -288,12 +283,6 @@ def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask,
     if peaks.size >= 3 and noise_sigma > 0:
         rm_contrast = float((peak - np.partition(peaks, -3)[-3:].mean()) / noise_sigma)
 
-    snr_pol, center_freq = calc_pol_snr(burst_I, freq[freq_index], np.nan_to_num(I[noise_mask][:, freq_index], nan=0.0))
-    rm_err               = np.nan
-    if np.isfinite(rm_contrast) and rm_contrast >= RM_CONTRAST_THRESHOLD:
-        rm_err = float(rm_grid_info["rmsf_fwhm"] / (2.0 * max(snr_pol, 1.0)))
-    rm_status, rm_error_reason = rm_measurement_status(rm_best, rm_err, rm_contrast, rm_min, rm_max, rm_grid_info["rm_step"])
-    if rm_error_reason: print(f"    {rm_error_reason} (rm_contrast={rm_contrast:.2f})")
     if make_plots:
         plt.figure(figsize=(5, 4))
         plt.plot(rm_list, linear_pol * 100, color="royalblue", alpha=0.7)
@@ -309,9 +298,17 @@ def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask,
     Q_corr = np.cos(PA) * Q + np.sin(PA) * U
     U_corr = -np.sin(PA) * Q + np.cos(PA) * U
 
-    PAT, PAV, PAE, prof_I, prof_L, prof_V, rms_norm = calc_pa_profile(I, Q_corr, U_corr, V, burst_mask, freq_index, noise_mask)
-    lin_frac, lin_err, circ_frac, circ_err          = calc_pol_fractions(prof_I, prof_L, prof_V, burst_mask, rms_norm)
+    PAT, PAV, PAE, prof_I, prof_L, prof_V, rms_norm, sigma_p = calc_pa_profile(I, Q_corr, U_corr, V, burst_mask, freq_index, noise_mask)
+    lin_frac, lin_err, circ_frac, circ_err                   = calc_pol_fractions(prof_I, prof_L, prof_V, burst_mask, rms_norm)
     if make_plots: plot_polarization(PAT, PAV, PAE, prof_I, prof_L, prof_V, I, freq, time_reso, os.path.join(output_dir, f"burst{burst_idx}_pol.png"))
+
+    # 5. 去偏 L 在时间门内求和，独立采样的 Q、U 噪声按方差累加
+    rm_err = np.nan
+    if np.isfinite(rm_contrast) and rm_contrast >= RM_CONTRAST_THRESHOLD and sigma_p > 0:
+        snr_l = prof_L[burst_mask].sum() / (sigma_p * np.sqrt(np.count_nonzero(burst_mask)))
+        if snr_l > 0: rm_err = float(rm_grid_info["rmsf_fwhm"] / (2.0 * snr_l))
+    rm_status, rm_error_reason = rm_measurement_status(rm_best, rm_err, rm_contrast, rm_min, rm_max, rm_grid_info["rm_step"])
+    if rm_error_reason: print(f"    {rm_error_reason} (rm_contrast={rm_contrast:.2f})")
 
     scalars = {
         "rm_status"                 : rm_status,

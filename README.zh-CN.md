@@ -420,6 +420,8 @@ rm_search_min, rm_search_max, rm_contrast, rm_contrast_threshold, rm_significanc
 
 当 `rm_contrast >= rm_contrast_threshold`（1.8）时计算 `rm_err`。达标峰距任一搜索边界不超过半个网格步长时，`rm_status` 记为 `boundary_peak`，需要复核搜索范围。其余达标峰在 `rm_err` 有限且大于零时记为 `detected`。对比度低于阈值时记为 `not_detected`，误差为 NaN。竞争峰不足三个、MAD 为零或对比度为非有限值时记为 `invalid`。`pol_status="ok"` 表示偏振计算已完成。
 
+单爆发 RM 的形式 1σ 误差为 `rm_err = rm_rmsf_fwhm / (2 × S/N_L)`，单位为 rad m⁻²。按最优 RM 退旋后，`S/N_L = sum(L_debiased[burst_mask]) / (sigma_p × sqrt(N))`，N 为时间门内的采样点数。频率平均后的 Q、U 轮廓在脉冲外的标准差给出 `sigma_p = sqrt((sigma_Q² + sigma_U²) / 2)`。去偏 L 和 `sigma_p` 均按同一 Stokes I 峰值归一化。
+
 分析按 Stokes 和频率通道分别估计随时间变化的背景。高斯加权均值只使用有限的非 burst 样本，并以线性插值跨越 burst 区间。默认高斯 σ 为文件总时长的 5%；`--baseline-smooth-fraction 0` 使用非 burst 常数均值。`baseline_profile.csv` 保存 Stokes-I 背景和残差轮廓，清单记录方法及平滑比例。噪声和 RFI 强度估计保留鲁棒的 median/MAD 统计。
 
 分析阶段对四路输入使用 I/Q/U/V 检查 RFI，两路输入使用 I。已有、重算和局部鲁棒统计得到的坏通道取并集，形成默认的通道级掩码；`--rfi-pixel-mask` 增加逐像素掩码。流量和 fluence 使用完整接受时间窗与有效 burst 频带。单 burst RM 和偏振使用检测框内平滑 Stokes-I 轮廓同时高于框内峰值 0.2 倍（`--rm-peak-fraction`）和 3 倍噪声（`--rm-min-time-snr`）的时间样本；没有样本过线时只保留峰值样本。另可进一步限制 RM 频率范围。
