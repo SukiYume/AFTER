@@ -37,7 +37,7 @@ Inspect existing files, catalogs, and H5/FITS metadata yourself before asking. O
 | 2. Calibrate | Cut H5 + matching `*_0001.fits` | Source name, **RA/DEC** (must match source; check user catalogs or local `reference/h5_calibration_dm_file.txt` read-only first) | `--noise-period-s` (`0.2`), `--down-time`/`--down-freq` (omitted = auto `(8, 8)` for 49.152 us / 4096 ch), RFI (`FFT` default) |
 | 3. Detect | Calibrated H5 | Calibrated directory path | `--mode` (`semi-auto` default), `--conf` (`0.25`), `--max-horizontal-aspect` (`3.0`), model (`models/best_model_yolo11n_ema.pth`) |
 | 4. Analyze | Labeled calibrated H5 | Calibrated directory path | `--dm-range` (`5`; CLI default `10`), `--dm-step` (`0.1`), `--rm-min`/`--rm-max` (`-1000..1000` for `npol=4`, or wider if high \|RM\| is expected; CLI default `±50000`), `--seed` (`42`) |
-| 5. Dashboard | `burst_results.csv` | CSV path; carry `source`, `date`, and `--reference-dm` from prior stage or H5 `attrs["dm"]` (`burst_dashboard.py` infers only source/date from non-empty CSV, not DM) | `--rm-significance-threshold` (`5`), `--top-n` (`10`) |
+| 5. Dashboard | `burst_results.csv` | CSV path, source, date, and reference DM. The dashboard infers source and date from a non-empty CSV. Use the prior stage or H5 `attrs["dm"]` for `--reference-dm`. | `--top-n` (`10`) |
 | Optional: Sync RM | Labeled `npol=4` calibrated H5s | Calibrated dir (and `--recursive` or `--file-list` if multi-date/subset), new `--output-dir`, science `--rm-min`/`--rm-max` | `--n-null` (`1000`), `--min-time-snr` (`7`), `--min-peak-snr` (`7`), `--freq-min`/`--freq-max`, `--load-workers` (`1`) |
 
 **Defaults rule:** When the user says "use defaults", apply the defaults listed in the last column above (for Stage 4 `npol=4`, use `--dm-range 5 --dm-step 0.1 --rm-min -1000 --rm-max 1000` unless the source is known to have higher |RM|). Never invent or apply a generic default for **RA/DEC** or **DM** — they must match the actual source (from the user, a verified catalog row, or existing cut/cal H5 attributes; confirm once if a local catalog DM differs or is ambiguous).
@@ -166,10 +166,10 @@ Use the status counts and `burst_results.csv` to summarize results (see [referen
 
 ## 6. Stage 5 — Observation Dashboard and Final Report
 
-`after.burst_dashboard` validates `analysis_manifest.json` automatically; no separate manifest check is needed unless running dashboard-only on unchecked results (in which case run `check_products.py analysis` once first).
+For dashboard-only runs on unchecked AFTER results, run `check_products.py analysis` once when the manifest and all three status columns are available. For a standalone legacy CSV, run the dashboard directly and report which [RM field](references/data-and-results.md) determined reliability. To apply the competing-peak criterion to old results without `rm_contrast`, rerun Stage 4 from labeled H5 files.
 
 ```bash
-python -m after.burst_dashboard --csv <analysis>/<FRB>/<date>/burst_results.csv --output <analysis>/<FRB>/<date>/burst_dashboard.html --analysis-dir <analysis>/<FRB>/<date> --source <FRB> --date <date> --reference-dm <DM> --rm-significance-threshold 5 --top-n 10
+python -m after.burst_dashboard --csv <analysis>/<FRB>/<date>/burst_results.csv --output <analysis>/<FRB>/<date>/burst_dashboard.html --analysis-dir <analysis>/<FRB>/<date> --source <FRB> --date <date> --reference-dm <DM> --top-n 10
 ```
 
 Confirm the HTML file exists and is non-empty, then deliver a concise report covering: source/date/beam, stages completed, output paths, burst/file counts and measurement statuses (`properties_status`, `dm_status`, `rm_status`), any warnings or `failed`/`invalid` rows, and the next action if paused at a human gate.

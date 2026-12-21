@@ -247,11 +247,12 @@ python -m after.burst_dashboard \
   --source FRBXXXX \
   --date YYYYMMDD \
   --reference-dm 539 \
-  --rm-significance-threshold 5 \
   --top-n 10
 ```
 
 The single HTML file opens locally and can be printed to PDF. Figures are embedded; Google Fonts load online with local font fallbacks. Install a local CJK font such as Noto Sans SC when figures need Chinese labels, because Matplotlib renders them with system fonts.
+
+The dashboard uses `rm_status="detected"` first. If the status column is absent, it uses `rm_contrast >= 1.8`. Only older tables missing both columns use `rm_significance` with `--rm-significance-threshold` (default 5). The detail table shows both scores when available.
 
 ### Optional: search a common RM
 
@@ -410,12 +411,14 @@ Intensity, DM and polarization measurements carry explicit states:
 properties_status, properties_error_reason, valid_channel_count, noise_sample_count
 dm, dm_err, dm_status, dm_error_reason
 rm, rm_err, rm_status, rm_error_reason, pol_status, pol_error_reason
-rm_search_min, rm_search_max, rm_significance_threshold
+rm_search_min, rm_search_max, rm_contrast, rm_contrast_threshold, rm_significance
 ```
 
 Intensity validation requires usable channels in the accepted band, at least two finite background samples with positive variance, and a finite burst profile. Invalid data retain a row with `properties_status="invalid"`, a reason and NaN measurements; DM/polarization skip the invalid input. Completed computations use `ok`; exceptions use `failed`; two-product polarization uses `unavailable`. Each field retains its own status.
 
-`rm_status` separates `detected`, `not_detected`, `boundary_peak`, `invalid`, `failed`, and `unavailable`. `pol_status="ok"` describes a completed computation. A completed search below the current RM significance threshold of 5 yields `not_detected` within the recorded range and data conditions. Significant edge peaks require range review. The individual-RM significance measures contrast against robust RM-curve scatter; the common-RM empirical false-alarm test calibrates the whole searched RM range with off-pulse trials.
+Single-burst RM detection uses `rm_contrast = (L1 - mean(L2, L3, L4)) / σ_L`, where L1 is the maximum of the linear polarization curve and `σ_L = 1.4826 × MAD(L)` over the full RM grid. L2–L4 are the three highest local maxima at least one RMSF FWHM from L1 in RM. The competing peaks can be arbitrarily close to one another. A peak exceeds its left neighbor and equals or exceeds its right neighbor, comparing only existing neighbors at the endpoints. The auxiliary score is `rm_significance = (L1 - median(L)) / σ_L`.
+
+At `rm_contrast >= rm_contrast_threshold` (1.8), the analysis computes `rm_err`. An interior peak with finite positive error gives `rm_status="detected"`. A peak within half a grid step of either edge gives `boundary_peak` and calls for a range check. Lower contrast gives `not_detected` and a NaN error. Fewer than three competing peaks, zero MAD or non-finite contrast give `invalid`. `pol_status="ok"` records completion of the polarization calculation.
 
 Analysis estimates a background that varies over time separately for each Stokes plane and frequency channel. Gaussian weighted means use finite off-burst samples; linear interpolation bridges burst intervals. The default Gaussian sigma is 5% of the file duration. `--baseline-smooth-fraction 0` selects a constant off-burst mean. `baseline_profile.csv` records the Stokes-I background and residual profiles, and the manifest records the method and smoothing fraction. Noise and RFI scale estimates retain their robust median/MAD statistics.
 

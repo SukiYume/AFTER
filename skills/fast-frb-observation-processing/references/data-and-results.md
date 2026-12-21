@@ -53,7 +53,7 @@ FRB_name DM RA DEC [date_start date_end [target_time_reso_ms]]
 
 ## Product files
 
-`scripts/check_products.py` validates every stage against these contracts.
+`scripts/check_products.py` checks stage products. For analysis it verifies manifest counts, CSV rows, status counts and diagnostic paths. Use the measurement definitions below to interpret individual rows.
 
 ### Cut H5 & `obs_info.json`
 
@@ -82,12 +82,17 @@ FRB_name DM RA DEC [date_start date_end [target_time_reso_ms]]
 - Channel depolarization check for RM: across channel width `dnu` at frequency `nu` (Hz), `x = 2 * RM * c^2 * dnu / nu^3` rad reduces linear polarization by `sin(x)/x` (`0.9` near |RM|=4500 and `0.5` near 10800 rad m^-2 for 512 ch at 1000 MHz).
 - RFI in analysis: union of stored cal/det channel masks, recalculated channel mask (I/Q/U/V for 4-pol, I for 2-pol), and robust local channel mask; default is channel-only unless `--rfi-pixel-mask` is passed.
 
+For a single burst, `rm_contrast = (L1 - mean(L2, L3, L4)) / σ_L` with `σ_L = 1.4826 × MAD(L)` over the full RM curve. L1 is the global maximum. L2–L4 are the three highest local maxima at least one `rm_rmsf_fwhm` from L1 in RM. Each must exceed its left neighbor and equal or exceed its right neighbor where present. The spacing rule applies only to the distance from L1. The auxiliary `rm_significance` measures the height above the median in units of σ_L.
+
 | Field / state | Meaning |
 |---|---|
 | `properties_status=ok` / `invalid` | Intensity gates passed (`>=1` valid channel, `>=2` finite off-pulse samples with positive variance, finite burst profile), or failed (NaN measurements with `properties_error_reason`). |
 | `dm_status=ok` / `failed` / `invalid` | Finite DM + error returned; DM search raised an error; or skipped due to invalid intensity data. |
 | `pol_status=ok` / `unavailable` / `invalid` / `failed` | Polarization completed; `npol=2` data; insufficient RM time samples or `<2` channels; or exception raised. |
-| `rm_status=detected` | Peak contrast >= threshold (5), valid error, and interior to search range. |
-| `rm_status=not_detected` | Valid search fell below significance threshold within the recorded range. |
-| `rm_status=boundary_peak` | Significant peak sits on the search boundary; widen RM range before claiming a detection. |
-| `rm_status=invalid` / `failed` / `unavailable` | Mirrors upstream input or computation limitation. |
+| `rm_status=detected` | `rm_contrast >= rm_contrast_threshold` (1.8), interior peak, and finite positive `rm_err`. |
+| `rm_status=not_detected` | Contrast is below threshold. `rm_err` is NaN. |
+| `rm_status=boundary_peak` | Contrast meets the threshold at a search edge. Review the RM range before reporting a detection. |
+| `rm_status=invalid` | Insufficient data, fewer than three competing peaks, zero MAD, non-finite RM or contrast, or invalid error for an interior peak meeting the threshold. |
+| `rm_status=failed` / `unavailable` | Polarization analysis raised an exception or the observation has only two products. |
+
+The dashboard uses `rm_status` first, then `rm_contrast` if the status column is absent. Only legacy tables missing both columns use `rm_significance` with `--rm-significance-threshold` (default 5). Reliable rows also require finite RM, finite positive error, and `ok` intensity and polarization states when present.

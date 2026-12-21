@@ -2,7 +2,7 @@
 
 # 偏振分析：对一个爆发做 RM 合成、法拉第反旋转，给出偏振位置角轮廓和线、圆偏振度。
 #   1. RM 合成：在自动生成的 RM 网格上逐个反旋转 Q、U，沿频率求和后的线偏振度最大处是最优 RM。
-#   2. 峰值相对 RM 曲线稳健散布的对比度是显著性；RM 误差 = RMSF 半高宽 / (2 × 偏振信噪比)。
+#   2. 用主峰相对三个最强竞争峰的对比度判定检出，保留相对曲线中位数的显著性作为辅助量。
 #   3. 按最优 RM 反旋转，沿频率平均得到 I、Q、U、V 的时间轮廓，计算 PA 及误差，并对线偏振做去偏修正。
 #   4. 爆发时段内求和得到线偏振度和圆偏振度。
 # 输出：analyze_pol 返回一行结果用的标量和合并图用的轮廓数组，并保存 burst<编号>_rm.png、burst<编号>_pol.png。
@@ -22,7 +22,7 @@ from . import C_M_S
 
 RM_GRID_OVERSAMPLE        = 8.0        # 自动 RM 网格在一个 RMSF 半高宽内的间隔数
 MAX_AUTOMATIC_RM_POINTS   = 2_000_001  # 自动 RM 网格的点数上限，超过时要求缩小 RM 范围
-RM_SIGNIFICANCE_THRESHOLD = 5.0        # RM 峰值显著性达到这个值才算测到
+RM_CONTRAST_THRESHOLD     = 1.8        # 单爆发 RM 竞争峰对比度阈值
 MAD_TO_SIGMA              = 1.4826     # 正态分布下 MAD 到标准差的换算系数
 DEBIAS_SNR                = 1.57       # 线偏振去偏修正的阈值：L / sigma 不超过它时记为 0（Wardle & Kronberg 1974）
 
@@ -101,14 +101,14 @@ def rm_synthesis_on_grid(I, Q, U, wave, rm_list):
     return linear
 
 
-# 按搜索是否有效、是否显著、峰值是否贴边给 RM 结果分类，返回 (状态, 原因)
-def rm_measurement_status(rm, rm_err, significance, rm_min, rm_max, grid_step=0.0):
+# 按竞争峰对比度、峰位和误差给 RM 结果分类，返回 (状态, 原因)
+def rm_measurement_status(rm, rm_err, contrast, rm_min, rm_max, grid_step=0.0):
 
-    if not np.isfinite(rm) or not np.isfinite(significance): return "invalid", "RM 或显著性为非有限值"
-    if significance < RM_SIGNIFICANCE_THRESHOLD: return "not_detected", "在已记录的搜索范围和数据条件下未达到 RM 显著性阈值"
+    if not np.isfinite(rm) or not np.isfinite(contrast): return "invalid", "RM 或竞争峰对比度为非有限值"
+    if contrast < RM_CONTRAST_THRESHOLD: return "not_detected", "主峰与竞争峰的对比度低于检出阈值"
     tolerance = max(abs(float(grid_step)) / 2, 1e-10)
-    if rm <= rm_min + tolerance or rm >= rm_max - tolerance: return "boundary_peak", "显著峰位于搜索边界，需要核查或扩大 RM 范围"
-    if not np.isfinite(rm_err) or rm_err <= 0: return "invalid", "显著峰缺少有效 RM 误差"
+    if rm <= rm_min + tolerance or rm >= rm_max - tolerance: return "boundary_peak", "主峰位于搜索边界，需要核查或扩大 RM 范围"
+    if not np.isfinite(rm_err) or rm_err <= 0: return "invalid", "主峰缺少有效 RM 误差"
 
     return "detected", ""
 
@@ -271,15 +271,29 @@ def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask,
     linear_pol            = rm_synthesis_on_grid(burst_I, burst_Q, burst_U, burst_wave, rm_list)
     print(f"    自动 RM 网格: {rm_grid_info['n_rm']} 点, 步长={rm_grid_info['rm_step']:.3f} rad/m^2, RMSF FWHM={rm_grid_info['rmsf_fwhm']:.3f} rad/m^2")
 
-    # 3. 最优 RM、显著性和误差：显著性是峰值相对曲线中值的高度除以 MAD 噪声；误差 = RMSF 半高宽 / (2 × 偏振信噪比)，不显著时记 NaN
+    # 3. 主峰相对曲线中位数的显著性和相对竞争峰的对比度共用全曲线的 MAD 噪声
+    peak_index      = np.argmax(linear_pol)
+    peak            = linear_pol[peak_index]
+    rm_best         = float(rm_list[peak_index])
+    baseline        = np.median(linear_pol)
+    noise_sigma     = np.median(np.abs(linear_pol - baseline)) * MAD_TO_SIGMA
+    rm_significance = float((peak - baseline) / noise_sigma) if noise_sigma > 0 else 0.0
+
+    # 只排除距主峰不足一个 RMSF 半高宽的局部峰，端点只比一侧，平顶取最左点
+    competing       = np.abs(rm_list - rm_best) >= rm_grid_info["rmsf_fwhm"]
+    competing[1:]  &= linear_pol[1:] > linear_pol[:-1]
+    competing[:-1] &= linear_pol[:-1] >= linear_pol[1:]
+    peaks           = linear_pol[competing]
+    rm_contrast     = np.nan
+    if peaks.size >= 3 and noise_sigma > 0:
+        rm_contrast = float((peak - np.partition(peaks, -3)[-3:].mean()) / noise_sigma)
+
     snr_pol, center_freq = calc_pol_snr(burst_I, freq[freq_index], np.nan_to_num(I[noise_mask][:, freq_index], nan=0.0))
-    rm_best              = float(rm_list[np.argmax(linear_pol)])
-    baseline             = np.median(linear_pol)
-    noise_sigma          = np.median(np.abs(linear_pol - baseline)) * MAD_TO_SIGMA
-    rm_significance      = float((np.max(linear_pol) - baseline) / noise_sigma) if noise_sigma > 0 else 0.0
-    rm_err               = float(rm_grid_info["rmsf_fwhm"] / (2.0 * max(snr_pol, 1.0))) if rm_significance >= RM_SIGNIFICANCE_THRESHOLD else float("nan")
-    if np.isnan(rm_err): print(f"    RM 峰值不显著 (significance={rm_significance:.1f}), 结果可能不可靠")
-    rm_status, rm_error_reason = rm_measurement_status(rm_best, rm_err, rm_significance, rm_min, rm_max, rm_grid_info["rm_step"])
+    rm_err               = np.nan
+    if np.isfinite(rm_contrast) and rm_contrast >= RM_CONTRAST_THRESHOLD:
+        rm_err = float(rm_grid_info["rmsf_fwhm"] / (2.0 * max(snr_pol, 1.0)))
+    rm_status, rm_error_reason = rm_measurement_status(rm_best, rm_err, rm_contrast, rm_min, rm_max, rm_grid_info["rm_step"])
+    if rm_error_reason: print(f"    {rm_error_reason} (rm_contrast={rm_contrast:.2f})")
     if make_plots:
         plt.figure(figsize=(5, 4))
         plt.plot(rm_list, linear_pol * 100, color="royalblue", alpha=0.7)
@@ -304,9 +318,10 @@ def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask,
         "rm_error_reason"           : rm_error_reason,
         "rm_search_min"             : float(rm_min),
         "rm_search_max"             : float(rm_max),
-        "rm_significance_threshold" : RM_SIGNIFICANCE_THRESHOLD,
+        "rm_contrast_threshold"     : RM_CONTRAST_THRESHOLD,
         "rm"                        : rm_best,
         "rm_err"                    : rm_err,
+        "rm_contrast"               : rm_contrast,
         "rm_significance"           : rm_significance,
         "rm_grid_size"              : rm_grid_info["n_rm"],
         "rm_grid_step"              : rm_grid_info["rm_step"],

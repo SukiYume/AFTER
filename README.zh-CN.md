@@ -247,11 +247,12 @@ python -m after.burst_dashboard \
   --source FRBXXXX \
   --date YYYYMMDD \
   --reference-dm 539 \
-  --rm-significance-threshold 5 \
   --top-n 10
 ```
 
 单文件 HTML 可本地打开，也可打印为 PDF。图表内嵌，Google Fonts 联网加载，并配置本地字体回退。图中需要中文标签时，安装 Noto Sans SC 等本地 CJK 字体；Matplotlib 使用系统字体渲染这些图。
+
+面板优先采用 `rm_status="detected"`。缺少状态列时按 `rm_contrast >= 1.8` 判断。仅当旧表同时缺少这两列时，才用 `rm_significance` 和 `--rm-significance-threshold`（默认 5）筛选。明细表展示已有的对比度和显著性。
 
 ### 可选：搜索共同 RM
 
@@ -410,12 +411,14 @@ H5 `attrs["bursts"]` 保存已接受区域的 JSON 列表，每个区域对象�
 properties_status, properties_error_reason, valid_channel_count, noise_sample_count
 dm, dm_err, dm_status, dm_error_reason
 rm, rm_err, rm_status, rm_error_reason, pol_status, pol_error_reason
-rm_search_min, rm_search_max, rm_significance_threshold
+rm_search_min, rm_search_max, rm_contrast, rm_contrast_threshold, rm_significance
 ```
 
 流量性质要求标注频带有有效通道、至少两个有限背景样本、正的背景方差和有限的爆发时间轮廓。无效数据保留结果行，`properties_status` 为 `invalid`，测量值为 NaN，同时记录原因并跳过该区域的 DM/偏振搜索。计算完成使用 `ok`，异常使用 `failed`，两路产品的偏振使用 `unavailable`。每项测量分别保留自身状态。
 
-`rm_status` 区分 `detected`、`not_detected`、`boundary_peak`、`invalid`、`failed` 和 `unavailable`。`pol_status="ok"` 表示计算过程完成。在记录的范围与数据条件下，完成搜索但低于当前显著性阈值 5 时使用 `not_detected`；显著峰落在边界时需要复核搜索范围。单 burst RM 显著性衡量相对 RM 曲线鲁棒散布的峰值对比度；共同 RM 的经验误报检验用 off-pulse 试验校准整个搜索 RM 范围。
+单爆发 RM 检出采用竞争峰对比度 `rm_contrast = (L1 - mean(L2, L3, L4)) / σ_L`。L1 是线偏振度曲线的最大值，`σ_L = 1.4826 × MAD(L)` 由整条曲线计算。L2–L4 取与主峰的 RM 距离至少为一个 RMSF 半高宽的三个最高局部峰，竞争峰之间不限距离。局部峰须高于左邻点且大于等于右邻点，端点只与已有邻点比较。辅助显著性为 `rm_significance = (L1 - median(L)) / σ_L`。
+
+当 `rm_contrast >= rm_contrast_threshold`（1.8）时计算 `rm_err`。达标峰距任一搜索边界不超过半个网格步长时，`rm_status` 记为 `boundary_peak`，需要复核搜索范围。其余达标峰在 `rm_err` 有限且大于零时记为 `detected`。对比度低于阈值时记为 `not_detected`，误差为 NaN。竞争峰不足三个、MAD 为零或对比度为非有限值时记为 `invalid`。`pol_status="ok"` 表示偏振计算已完成。
 
 分析按 Stokes 和频率通道分别估计随时间变化的背景。高斯加权均值只使用有限的非 burst 样本，并以线性插值跨越 burst 区间。默认高斯 σ 为文件总时长的 5%；`--baseline-smooth-fraction 0` 使用非 burst 常数均值。`baseline_profile.csv` 保存 Stokes-I 背景和残差轮廓，清单记录方法及平滑比例。噪声和 RFI 强度估计保留鲁棒的 median/MAD 统计。
 

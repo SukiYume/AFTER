@@ -6,7 +6,7 @@
 #   3. 拼出页面：抬头、指标卡、图表、最高信噪比的动态谱画廊和明细表。
 # 页面是单个文件：图用 matplotlib 画好后以 base64 PNG 内嵌；字体从 Google Fonts 加载，同时有本地字体回退。
 # 页面面向打印：CSS 声明了 A3 横向版式，浏览器打印成 PDF 就是一张海报。
-# 只有显著性达到阈值的 RM 才算一次测量；整场观测没有可靠的 RM 时，偏振面板整个不显示。
+# 偏振面板只展示已检出且误差有效的 RM，整场观测没有可靠的 RM 时隐藏面板。
 # 频率覆盖图用扫描线的占用曲线，爆发再多也清楚。画廊嵌入每个爆发的动态谱，RM 可靠的换成合并偏振图。
 # plot_* 函数各画一张图，返回内嵌用的 PNG data URI；build_* 函数各返回一段 HTML。
 # 输出：--output 指定的 HTML，默认是结果表同目录的 burst_dashboard.html。
@@ -27,6 +27,8 @@ import seaborn as sns  # 只用它的 whitegrid 主题提供基础网格
 from cycler import cycler
 from matplotlib import font_manager
 from matplotlib.colors import LinearSegmentedColormap
+
+from .burst_pol import RM_CONTRAST_THRESHOLD
 
 
 # 页面和图表共用的配色：build_css 和 matplotlib 用同一套色值，两边才一致；颜色略微降低了饱和度，打印出来不刺眼
@@ -73,6 +75,7 @@ NUMERIC_COLUMNS = [
     "dm_err",
     "rm",
     "rm_err",
+    "rm_contrast",
     "rm_significance",
     "linear_frac",
     "linear_frac_err",
@@ -85,7 +88,7 @@ NUMERIC_COLUMNS = [
 DETAIL_COLUMNS = [
     "burst_no", "file_name", "burst_idx", "time_s", "toa_mjd",
     "snr", "flux_peak", "fluence", "width", "freq_low", "freq_high", "bandwidth",
-    "dm", "dm_err", "rm", "rm_significance", "linear_frac", "circular_frac",
+    "dm", "dm_err", "rm", "rm_contrast", "rm_significance", "linear_frac", "circular_frac",
 ]
 
 # 明细表列名 → 中文表头
@@ -105,6 +108,7 @@ COLUMN_LABELS = {
     "dm"                      : "DM (pc cm^-3)",
     "dm_err"                  : "DM 误差",
     "rm"                      : "RM (rad m^-2)",
+    "rm_contrast"             : "RM 竞争峰对比度",
     "rm_significance"         : "RM 显著性",
     "linear_frac"             : "线偏振 (%)",
     "circular_frac"           : "圆偏振 (%)",
@@ -147,9 +151,13 @@ def load_results(csv_path, rm_threshold):
     df["burst_no"]    = np.arange(1, len(df) + 1)
     df["burst_label"] = df["burst_no"].map(lambda value: f"B{value:03d}")
 
-    # 展示门槛同时要求搜索状态、显著性、RM 与误差有效
-    if "rm_significance" in df.columns:
-        rm_reliable = df["rm_significance"] >= rm_threshold
+    # 优先采用分析状态，缺少状态列时按竞争峰对比度判断，旧表再回退到显著性
+    if "rm_status" in df.columns:
+        rm_reliable = df["rm_status"].eq("detected")
+    elif "rm_contrast" in df.columns:
+        rm_reliable = np.isfinite(df["rm_contrast"]) & (df["rm_contrast"] >= RM_CONTRAST_THRESHOLD)
+    elif "rm_significance" in df.columns:
+        rm_reliable = np.isfinite(df["rm_significance"]) & (df["rm_significance"] >= rm_threshold)
     else:
         rm_reliable = pd.Series(False, index=df.index)
     for name in ("rm", "rm_err"):
@@ -158,7 +166,6 @@ def load_results(csv_path, rm_threshold):
         else:
             rm_reliable &= False
     if "rm_err" in df.columns: rm_reliable &= df["rm_err"] > 0
-    if "rm_status" in df.columns: rm_reliable &= df["rm_status"].eq("detected")
     if "pol_status" in df.columns: rm_reliable &= df["pol_status"].eq("ok")
     if "properties_status" in df.columns: rm_reliable &= df["properties_status"].eq("ok")
     df["rm_reliable"]             = rm_reliable.fillna(False)
@@ -282,8 +289,7 @@ def setup_plot_style():
 
     # 系统里装了页面用的 Inter 和 Noto Sans SC 时，图里的文字也用它们；没装就用后面列出的中日韩字体
     installed  = {f.name for f in font_manager.fontManager.ttflist}
-    preferred  = [name for name in ("Inter", "Noto Sans SC") if name in installed]
-    font_stack = preferred + ["Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Arial Unicode MS", "DejaVu Sans"]
+    font_stack = ["Inter", "Noto Sans SC", "Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Arial Unicode MS", "DejaVu Sans"]
 
     plt.rcParams.update(
         {
@@ -312,7 +318,7 @@ def setup_plot_style():
             "grid.color"         : "#EBEFF6",
             "grid.linewidth"     : 0.8,
             "axes.prop_cycle"    : cycler(color=CYCLE),
-            "font.sans-serif"    : font_stack,
+            "font.family"        : [name for name in font_stack if name in installed],
             "axes.unicode_minus" : False,
         }
     )
@@ -769,7 +775,7 @@ def build_cards(df, overview, snr_threshold, dm_err_threshold):
         ("DM RANGE", stat_range(df, "dm", 1), f"{high_dm_err} 条高误差"),
         ("FLUENCE × BW", energy_val, energy_note),
         ("WIDTH", stat_range(df, "width", 1, " ms"), "fluence / peak"),
-        ("RELIABLE RM", f"{overview['reliable_rm']} / {burst_count}", "达到显著性阈值"),
+        ("RELIABLE RM", f"{overview['reliable_rm']} / {burst_count}", "RM 检出且误差有效"),
     ]
 
     return "\n".join(
@@ -786,13 +792,13 @@ def build_cards(df, overview, snr_threshold, dm_err_threshold):
 
 # 爆发明细表的 HTML
 #   df        : 结果表
-#   show_pol  : False 时不显示 RM 和偏振的几列
+#   show_pol  : False 时隐藏 RM 和偏振度，保留检出判据和状态
 #   print_cap : 打印时最多显示的行数；网页上显示全部行，行数超过它时，打印只保留 S/N 最高的这些行
 def build_detail_table(df, show_pol, print_cap=200):
 
     columns  = [c for c in DETAIL_COLUMNS if c in df.columns]
     columns += [c for c in ("properties_status", "properties_error_reason", "dm_status", "rm_status") if c in df.columns and c not in columns]
-    if not show_pol: columns = [c for c in columns if c not in {"rm", "rm_significance", "linear_frac", "circular_frac"}]
+    if not show_pol: columns = [c for c in columns if c not in {"rm", "linear_frac", "circular_frac"}]
     header = "".join(f"<th>{escape(COLUMN_LABELS.get(col, col))}</th>" for col in columns)
 
     # 决定打印时要保留哪些 burst_no（按 S/N 取前 print_cap）
@@ -803,7 +809,7 @@ def build_detail_table(df, show_pol, print_cap=200):
     # 这些列按浮点格式化；其中部分（流量/DM 等）保留 3 位小数
     float_cols = {
         "time_s", "snr", "flux_peak", "fluence", "width", "freq_low", "freq_high", "bandwidth",
-        "dm", "dm_err", "rm", "rm_significance", "linear_frac", "circular_frac",
+        "dm", "dm_err", "rm", "rm_contrast", "rm_significance", "linear_frac", "circular_frac",
     }
     rows       = []
     for _, row in df[columns].iterrows():
@@ -813,7 +819,7 @@ def build_detail_table(df, show_pol, print_cap=200):
             if col == "toa_mjd":
                 text = fmt_value(value, 9)  # MJD 需要高精度
             elif col in float_cols:
-                digits = 3 if col in {"flux_peak", "fluence", "dm", "rm_significance"} else 2
+                digits = 3 if col in {"flux_peak", "fluence", "dm", "rm_contrast", "rm_significance"} else 2
                 text   = fmt_value(value, digits)
             else:
                 text = fmt_value(value)
@@ -1189,7 +1195,7 @@ def build_html(df, csv_path, output_path, analysis_dir, metadata, args):
     # 两张累积图：各有数据时才加
     if "fluence" in df.columns and (df["fluence"] > 0).any(): charts.append(("累积通量分布", "log N(>F) 双对数；斜率即通量分布的幂律指数。", plot_cumulative_fluence(df)))
     if "time_s" in df.columns and df["time_s"].notna().any(): charts.append(("累积计数", "累积 burst 数随时间，成簇爆发呈台阶状。", plot_cumulative_count(df)))
-    if show_pol: charts.append(("偏振与 RM", "仅展示 RM 达到显著性阈值的 burst：RM、线偏振、圆偏振。", plot_polarization(df)))
+    if show_pol: charts.append(("偏振与 RM", "仅展示 RM 已检出且误差有效的爆发。", plot_polarization(df)))
 
     chart_html = "\n".join(
         f"""
@@ -1337,7 +1343,7 @@ if __name__ == "__main__":
     parser.add_argument("--reference-dm", type=float, default=None, help="参考 DM；提供后会在 DM 图中画水平线")
     parser.add_argument("--snr-threshold", type=float, default=5.0, help="低 SNR 提示阈值")
     parser.add_argument("--dm-err-threshold", type=float, default=5.0, help="DM 误差提示阈值")
-    parser.add_argument("--rm-significance-threshold", type=float, default=5.0, help="RM 可靠性显著性阈值")
+    parser.add_argument("--rm-significance-threshold", type=float, default=5.0, help="仅用于同时缺少 rm_status 和 rm_contrast 列的旧表")
     parser.add_argument("--top-n", type=int, default=10, help="动态谱画廊展示的最高 SNR 数量")
     args         = parser.parse_args()
     csv_path     = Path(args.csv)

@@ -27,7 +27,7 @@ import seaborn as sns  # noqa: F401  导入时注册 mako 色表
 from matplotlib import gridspec
 
 from .burst_dm import analyze_dm
-from .burst_pol import RM_SIGNIFICANCE_THRESHOLD, analyze_pol, plot_polarization, profile_noise_statistics
+from .burst_pol import RM_CONTRAST_THRESHOLD, analyze_pol, plot_polarization, profile_noise_statistics
 from .burst_properties import PROPERTY_FIELDS, calc_burst_properties, invalid_properties
 from .rfi import cal_rfi, robust_channel_mask
 
@@ -43,6 +43,7 @@ def empty_pol_result(freq, status, reason, rm_min, rm_max):
     return {
         "rm"                        : np.nan,
         "rm_err"                    : np.nan,
+        "rm_contrast"               : np.nan,
         "rm_significance"           : np.nan,
         "rm_grid_size"              : np.nan,
         "rm_grid_step"              : np.nan,
@@ -59,7 +60,7 @@ def empty_pol_result(freq, status, reason, rm_min, rm_max):
         "rm_error_reason"           : str(reason),
         "rm_search_min"             : float(rm_min),
         "rm_search_max"             : float(rm_max),
-        "rm_significance_threshold" : RM_SIGNIFICANCE_THRESHOLD,
+        "rm_contrast_threshold"     : RM_CONTRAST_THRESHOLD,
     }
 
 
