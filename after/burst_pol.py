@@ -1,8 +1,8 @@
 # fmt: off
 
 # 偏振分析：对一个爆发做 RM 合成、法拉第反旋转，给出偏振位置角轮廓和线、圆偏振度。
-#   1. RM 合成：在自动生成的 RM 网格上逐个反旋转 Q、U，沿频率求和后的线偏振度最大处是最优 RM。
-#   2. 用主峰相对三个最强竞争峰的对比度判定检出，保留相对曲线中位数的显著性作为辅助量。
+#   1. 在自动生成的粗网格上做 RM 合成，计算主峰相对三个最强竞争峰的对比度和相对曲线中位数的显著性。
+#   2. 在主峰附近的细网格上再次合成，取线偏振度最大处为最优 RM。
 #   3. 按最优 RM 反旋转，沿频率平均得到 I、Q、U、V 的时间轮廓，计算 PA 及误差，并对线偏振做去偏修正。
 #   4. 由去偏线偏振轮廓的积分信噪比计算 RM 误差，给出线偏振度和圆偏振度。
 # 输出：analyze_pol 返回一行结果用的标量和合并图用的轮廓数组，并保存 burst<编号>_rm.png、burst<编号>_pol.png。
@@ -21,6 +21,7 @@ from matplotlib import gridspec
 from . import C_M_S
 
 RM_GRID_OVERSAMPLE        = 8.0        # 自动 RM 网格在一个 RMSF 半高宽内的间隔数
+RM_REFINE_POINTS          = 201        # 局部细网格取奇数个点，保留粗网格主峰
 MAX_AUTOMATIC_RM_POINTS   = 2_000_001  # 自动 RM 网格的点数上限，超过时要求缩小 RM 范围
 RM_CONTRAST_THRESHOLD     = 1.8        # 单爆发 RM 竞争峰对比度阈值
 MAD_TO_SIGMA              = 1.4826     # 正态分布下 MAD 到标准差的换算系数
@@ -261,7 +262,7 @@ def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask,
     burst_wave  = wave[freq_index]
     center_freq = intensity_center_freq(burst_I, freq[freq_index])
 
-    # 2. RM 合成
+    # 2. 在全搜索范围的粗网格上做 RM 合成
     rm_list, rm_grid_info = build_automatic_rm_grid(rm_min, rm_max, [burst_wave**2])
     linear_pol            = rm_synthesis_on_grid(burst_I, burst_Q, burst_U, burst_wave, rm_list)
     print(f"    自动 RM 网格: {rm_grid_info['n_rm']} 点, 步长={rm_grid_info['rm_step']:.3f} rad/m^2, RMSF FWHM={rm_grid_info['rmsf_fwhm']:.3f} rad/m^2")
@@ -282,6 +283,13 @@ def analyze_pol(I, Q, U, V, freq, time_reso, burst_mask, freq_index, noise_mask,
     rm_contrast     = np.nan
     if peaks.size >= 3 and noise_sigma > 0:
         rm_contrast = float((peak - np.partition(peaks, -3)[-3:].mean()) / noise_sigma)
+
+    # 在粗网格主峰两侧各一个步长内细化峰位，显著性和对比度沿用粗网格结果
+    fine_min    = max(float(rm_min), rm_best - rm_grid_info["rm_step"])
+    fine_max    = min(float(rm_max), rm_best + rm_grid_info["rm_step"])
+    fine_rm     = np.linspace(fine_min, fine_max, RM_REFINE_POINTS)
+    fine_linear = rm_synthesis_on_grid(burst_I, burst_Q, burst_U, burst_wave, fine_rm)
+    rm_best     = float(fine_rm[np.argmax(fine_linear)])
 
     if make_plots:
         plt.figure(figsize=(5, 4))

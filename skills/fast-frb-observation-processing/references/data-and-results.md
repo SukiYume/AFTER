@@ -84,6 +84,8 @@ FRB_name DM RA DEC [date_start date_end [target_time_reso_ms]]
 
 For a single burst, `rm_contrast = (L1 - mean(L2, L3, L4)) / σ_L` with `σ_L = 1.4826 × MAD(L)` over the full RM curve. L1 is the global maximum. L2–L4 are the three highest local maxima at least one `rm_rmsf_fwhm` from L1 in RM. Each must exceed its left neighbor and equal or exceed its right neighbor where present. The spacing rule applies only to the distance from L1. The auxiliary `rm_significance` measures the height above the median in units of σ_L.
 
+AFTER locates the main peak on the coarse grid, then refines `rm` on a local grid of 201 evenly spaced points within ±1 coarse step of that peak, clipped to the search bounds. The scores and `rm_grid_step` describe the coarse grid.
+
 For peaks meeting the contrast threshold, read `rm_err` as a formal 1σ uncertainty in rad m^-2. AFTER computes `rm_rmsf_fwhm / (2 × S/N_L)` after derotation at the best RM. `S/N_L` is the sum of the debiased L profile over the N selected time samples divided by `sigma_p × sqrt(N)`. `sigma_p = sqrt((sigma_Q² + sigma_U²) / 2)` uses off-pulse standard deviations of the frequency-averaged Q and U profiles. L and `sigma_p` use the same Stokes I peak normalization. Check `rm_grid_step` separately when assessing peak resolution.
 
 | Field / state | Meaning |

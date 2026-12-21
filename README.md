@@ -418,6 +418,8 @@ Intensity validation requires usable channels in the accepted band, at least two
 
 Single-burst RM detection uses `rm_contrast = (L1 - mean(L2, L3, L4)) / σ_L`, where L1 is the maximum of the linear polarization curve and `σ_L = 1.4826 × MAD(L)` over the full RM grid. L2–L4 are the three highest local maxima at least one RMSF FWHM from L1 in RM. The competing peaks can be arbitrarily close to one another. A peak exceeds its left neighbor and equals or exceeds its right neighbor, comparing only existing neighbors at the endpoints. The auxiliary score is `rm_significance = (L1 - median(L)) / σ_L`.
 
+AFTER locates the main peak and computes both scores on the coarse grid. It refines the peak RM on a local grid of 201 evenly spaced points spanning ±1 coarse step around the peak, clipped to the search bounds.
+
 At `rm_contrast >= rm_contrast_threshold` (1.8), the analysis computes `rm_err`. An interior peak with finite positive error gives `rm_status="detected"`. A peak within half a grid step of either edge gives `boundary_peak` and calls for a range check. Lower contrast gives `not_detected` and a NaN error. Fewer than three competing peaks, zero MAD or non-finite contrast give `invalid`. `pol_status="ok"` records completion of the polarization calculation.
 
 For a single burst, the formal 1σ uncertainty is `rm_err = rm_rmsf_fwhm / (2 × S/N_L)` in rad m⁻². After derotation at the best RM, `S/N_L = sum(L_debiased[burst_mask]) / (sigma_p × sqrt(N))`, where N counts the selected time samples. The off-pulse standard deviations of the frequency-averaged Q and U profiles give `sigma_p = sqrt((sigma_Q² + sigma_U²) / 2)`. L and `sigma_p` share the same Stokes I peak normalization.

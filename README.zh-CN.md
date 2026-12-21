@@ -418,6 +418,8 @@ rm_search_min, rm_search_max, rm_contrast, rm_contrast_threshold, rm_significanc
 
 单爆发 RM 检出采用竞争峰对比度 `rm_contrast = (L1 - mean(L2, L3, L4)) / σ_L`。L1 是线偏振度曲线的最大值，`σ_L = 1.4826 × MAD(L)` 由整条曲线计算。L2–L4 取与主峰的 RM 距离至少为一个 RMSF 半高宽的三个最高局部峰，竞争峰之间不限距离。局部峰须高于左邻点且大于等于右邻点，端点只与已有邻点比较。辅助显著性为 `rm_significance = (L1 - median(L)) / σ_L`。
 
+AFTER 先在粗网格上定位主峰并计算对比度和显著性，再在主峰 ±1 个粗网格步长内用 201 个等距点组成的局部细网格精化主峰 RM。细网格范围受搜索上下界限制。
+
 当 `rm_contrast >= rm_contrast_threshold`（1.8）时计算 `rm_err`。达标峰距任一搜索边界不超过半个网格步长时，`rm_status` 记为 `boundary_peak`，需要复核搜索范围。其余达标峰在 `rm_err` 有限且大于零时记为 `detected`。对比度低于阈值时记为 `not_detected`，误差为 NaN。竞争峰不足三个、MAD 为零或对比度为非有限值时记为 `invalid`。`pol_status="ok"` 表示偏振计算已完成。
 
 单爆发 RM 的形式 1σ 误差为 `rm_err = rm_rmsf_fwhm / (2 × S/N_L)`，单位为 rad m⁻²。按最优 RM 退旋后，`S/N_L = sum(L_debiased[burst_mask]) / (sigma_p × sqrt(N))`，N 为时间门内的采样点数。频率平均后的 Q、U 轮廓在脉冲外的标准差给出 `sigma_p = sqrt((sigma_Q² + sigma_U²) / 2)`。去偏 L 和 `sigma_p` 均按同一 Stokes I 峰值归一化。
