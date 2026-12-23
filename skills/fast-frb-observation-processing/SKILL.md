@@ -5,184 +5,147 @@ description: "Install, validate, or run AFTER, the post-search FAST FRB pipeline
 
 # AFTER FAST FRB Observation Processing
 
-AFTER runs in five standard stages, plus an optional multi-burst common-RM module (`after.burst_sync_rm`). Run the full pipeline, any single stage, or from any stage onward as requested.
+AFTER measures fast radio bursts in FAST data once a search has found them. Run the full pipeline, a single stage, or any stage onward, as requested:
 
 ```text
-1. TOAs & Cut (raw FITS -> cut H5)
-2. Calibrate (cut H5 -> *_cal.h5)
-3. Detect & Review (*_cal.h5 -> H5 attrs["bursts"], user runs semi-auto)
-4. Analyze (labeled *_cal.h5 -> burst_results.csv + analysis_manifest.json + plots)
-5. Dashboard (burst_results.csv -> burst_dashboard.html)
-Optional: Sync RM (labeled npol=4 *_cal.h5 -> joint multi-burst RM via after.burst_sync_rm)
+1. Cut        raw FITS + confirmed TOAs -> cut H5
+2. Calibrate  cut H5 -> *_cal.h5 (Stokes I/Q/U/V in Jy)
+3. Detect     *_cal.h5 -> H5 attrs["bursts"], reviewed by the user
+4. Analyze    labeled *_cal.h5 -> burst_results.csv, analysis_manifest.json, plots
+5. Dashboard  burst_results.csv -> burst_dashboard.html
+Optional      labeled npol=4 *_cal.h5 -> one RM shared by several bursts (after.burst_sync_rm)
 ```
 
-Helper scripts live in `<skill-dir>/scripts/` beside this file (`<skill-dir>` is this skill's directory; on a remote host use `skills/fast-frb-observation-processing` inside that checkout). Run `check_raw.py` and `check_products.py` with the processing environment's Python; `collect_toas.py` and `drop_detection_keys.py` need only the standard library.
+Read a reference when its topic comes up:
 
-## 1. Before Starting: Scope, Environment, and Missing Information
+- [01-data-and-results.md](references/01-data-and-results.md): input table formats, H5 and CSV contents, units, and the meaning of each measurement status.
+- [02-reruns-and-recovery.md](references/02-reruns-and-recovery.md): what to rebuild after a change, what each stage skips, and recovery from failures.
+- [03-common-rm.md](references/03-common-rm.md): the common-RM method, options, products, and statuses.
+- [04-installation.md](references/04-installation.md): installing or validating AFTER and this skill.
 
-### Locate AFTER and Python
+## Acceptance
 
-1. Resolve the AFTER repository root in order: explicitly supplied path -> `DATA_PROCESSING_ROOT` -> current directory containing `after/cut_burst_data.py`, `after/calibration.py`, `after/burst_detect.py`, `after/burst_analysis.py`, `gain_para.csv`, `highcal_20201014_psr_tny.npz`, and `models/best_model_yolo11n_ema.pth`.
-2. Run every AFTER command from the repository root inside the target Python environment (on Windows Conda, activate the env or use `conda run -n <env> ...`).
-3. When raw data live on another host, run stages 1–2 there. For interactive `semi-auto` review (stage 3), transfer the calibrated H5 directory to the user's machine and run stages 3–5 there; when the user requests headless `--mode auto` on the remote host, stages 3–5 stay on that host.
-4. For installation or validation requests, follow [references/installation.md](references/installation.md).
+Each stage reads the product of the one before, so a stage has to pass before the next one starts, and a run that begins in the middle checks the product it starts from. A stage passes when its checker exits 0 and the settings the checker prints match the request:
 
-### Pick the Entry Stage and Ask Once for Missing Info
+```bash
+python <skill-dir>/scripts/check_products.py cut <cut-root>/<FRB>/<date>
+python <skill-dir>/scripts/check_products.py cal <cal-root>/<FRB>/<date> --cut-dir <cut-root>/<FRB>/<date>
+python <skill-dir>/scripts/check_products.py det <cal-root>/<FRB>/<date> --det-dir <detections>/<FRB>/<date>
+python <skill-dir>/scripts/check_products.py analysis <analysis>/<FRB>/<date> --cal-dir <cal-root>/<FRB>/<date>
+```
 
-Inspect existing files, catalogs, and H5/FITS metadata yourself before asking. Only ask for information needed by the stages actually requested, and bundle all missing items into **one concise message**.
+The directory options are optional; leave one out when that directory is not at hand. A checker cannot judge these points, so look at them yourself:
 
-| Stage | Input | Must match the source/observation (never use generic defaults) | Optional settings (may use defaults if user confirms) |
-|---|---|---|---|
-| 1. Cut | Raw FITS + search figures or TOA list | Source name, date, beam, raw path, **DM**, TOAs (or figure dir) + TOA zero point/ref freq if not standard | `--segment-length` (batch default `65536`; single-obs `4096`), `--workers` (`8`) |
-| 2. Calibrate | Cut H5 + matching `*_0001.fits` | Source name, **RA/DEC** (must match source; check user catalogs or local `reference/h5_calibration_dm_file.txt` read-only first) | `--noise-period-s` (`0.2`), `--down-time`/`--down-freq` (omitted = auto `(8, 8)` for 49.152 us / 4096 ch), RFI (`FFT` default) |
-| 3. Detect | Calibrated H5 | Calibrated directory path | `--mode` (`semi-auto` default), `--conf` (`0.25`), `--max-horizontal-aspect` (`3.0`), model (`models/best_model_yolo11n_ema.pth`) |
-| 4. Analyze | Labeled calibrated H5 | Calibrated directory path | `--dm-range` (`5`; CLI default `10`), `--dm-step` (`0.1`), `--rm-min`/`--rm-max` (`-1000..1000` for `npol=4`, or wider if high \|RM\| is expected; CLI default `±50000`), `--seed` (`42`) |
-| 5. Dashboard | `burst_results.csv` | CSV path, source, date, and reference DM. The dashboard infers source and date from a non-empty CSV. Use the prior stage or H5 `attrs["dm"]` for `--reference-dm`. | `--top-n` (`10`) |
-| Optional: Sync RM | Labeled `npol=4` calibrated H5s | Calibrated dir (and `--recursive` or `--file-list` if multi-date/subset), new `--output-dir`, science `--rm-min`/`--rm-max` | `--n-null` (`1000`), `--min-time-snr` (`7`), `--min-peak-snr` (`7`), `--freq-min`/`--freq-max`, `--load-workers` (`1`) |
+- **Cut:** the number of cuts equals the number of confirmed TOAs.
+- **Calibrate:** for `npol=4`, each `*_noise_cal_diagnostic.png` shows clean square waves in panels A and B that stay aligned across the time blocks of panel C.
+- **Detect:** after `--mode auto`, the boxes in `plots/*_det.png` sit on bursts. The user's review settles this in `semi-auto`.
+- **Analyze:** the per-burst plots support every detection you report and explain the `failed` and `invalid` rows and the `ok` rows with extreme uncertainties, such as `dm_err` above `dm_range` or `bandwidth_gauss_err` far above `bandwidth`.
+- **Dashboard:** the opened page shows its figures and tables correctly.
 
-**Defaults rule:** When the user says "use defaults", apply the defaults listed in the last column above (for Stage 4 `npol=4`, use `--dm-range 5 --dm-step 0.1 --rm-min -1000 --rm-max 1000` unless the source is known to have higher |RM|). Never invent or apply a generic default for **RA/DEC** or **DM** — they must match the actual source (from the user, a verified catalog row, or existing cut/cal H5 attributes; confirm once if a local catalog DM differs or is ambiguous).
+The final report gives source, date, beam, completed stages, output paths, file and burst counts, the counts of `properties_status`, `dm_status`, and `rm_status`, warnings, and anything that waits for the user. A header-only CSV with `status="no_bursts"` is a completed zero-burst result.
 
-**Default run layout:** If the user does not specify output directories, ask or propose one `<run-root>` (e.g., beside the input workspace) with `<run-root>/tables`, `<run-root>/cut/<FRB>/<date>`, `<run-root>/cal/<FRB>/<date>`, `<run-root>/detections/<FRB>/<date>`, and `<run-root>/analysis/<FRB>/<date>`. Always pass `--output-dir` explicitly so downstream stages share the same layout. Never overwrite user catalogs already on disk unless asked.
+## Boundaries
 
-**Load references only when needed:**
-- [references/data-and-results.md](references/data-and-results.md): table column formats (`Burst.txt`, source table), H5/CSV contracts, and analysis measurement statuses.
-- [references/reruns-and-recovery.md](references/reruns-and-recovery.md): rerunning with changed parameters, `--overwrite` scope, or recovering failed stages.
-- [references/common-rm.md](references/common-rm.md): running a common-RM search (`after.burst_sync_rm`).
-- [references/installation.md](references/installation.md): installing or validating AFTER and this skill.
+- **DM, RA/DEC, and TOAs are the source's own.** Take them from the user, a catalog row of this source, or the attributes of existing cut or calibrated H5 files. A placeholder value gives wrong dedispersion or flux without raising an error. Ask when a value is missing or two sources of it disagree.
+- **The user decides four things; report what you found and wait:**
+  - the scan, when the raw directory holds several. Its prefix goes into `raw_prefix` of the event table, because the cutter otherwise treats the files of all scans as one observation;
+  - TOAs that are too close, outside the observation, or missing from a figure name. The user can merge bursts under one TOA, drop duplicates, or set `start_sample` in the event table;
+  - the burst regions, which the user reviews in `semi-auto`. Run `--mode auto` only on explicit request;
+  - overwriting or deleting existing products. Name the paths and what they lose: `--overwrite` of cuts first deletes every cut of that source, output date, and beam, including cuts outside the current event table, and `--overwrite` of calibration clears the reviewed labels in `attrs["bursts"]`.
+- **Existing files stay.** Cutting and calibration skip outputs that exist, even when the settings changed, so give changed settings a new directory. Leave the user's catalogs unchanged. Once the user has edited a TOA list, only check it: collecting again overwrites the edits.
 
-## 2. Stage 1 — Extract TOAs, Confirm Non-Overlap, and Cut
+## Setup
 
-### 2.1 Preflight Raw FITS
+- **Repository root:** the path the user gives, then `DATA_PROCESSING_ROOT`, then the current directory when it holds `after/`, `batch_processing/`, `gain_para.csv`, `highcal_20201014_psr_tny.npz`, and `models/best_model_yolo11n_ema.pth`. Run every AFTER command from this root in the target Python environment, for example through `conda run -n <env> ...` on Windows.
+- **Helper scripts:** `<skill-dir>` is the folder of this file; on a remote host it is `skills/fast-frb-observation-processing` in that checkout. `check_raw.py` and `check_products.py` need the processing environment, while `collect_toas.py` and `drop_detection_keys.py` need only the standard library.
+- **Hosts:** stages 1 and 2 run where the raw data are. The review needs a display, so transfer `<cal-root>/<FRB>/<date>` to the user's machine and run stages 3–5 there. With `--mode auto`, stages 3–5 can stay on the remote host.
+- **Directories:** when the user names none, propose one `<run-root>` with `tables/` and `{cut,cal,detections,analysis,joint_rm}/<FRB>/<date>/`. Pass `--output-dir` explicitly, because detection and analysis otherwise write inside the calibrated directory.
+- **Inputs:** look in the files, the catalogs, and the H5 and FITS metadata first. Ask for everything still missing for the requested stages in one message, and name in it the defaults you will use. The further options that `--help` lists, such as crops, RFI modes, and the RM time gate, change the measurements, so set them only on request.
 
-Run once on the raw data host to get `TBIN`, `NPOL`, `NCHAN`, scan prefix, and check scan continuity:
+| Stage | Must come from the source or the user | Defaults |
+|---|---|---|
+| Cut | Raw path, source name, date, beam, DM, and TOAs or search figures; also the TOA zero point and reference frequency when they are not the scan start and the highest frequency | `--segment-length 65536`, `--workers 8` |
+| Calibrate | RA/DEC, and a `*_0001.fits` of the same beam, which cutting copies beside the cuts | `--noise-period-s 0.2`, automatic down-sampling, FFT RFI flagging |
+| Detect | | `--mode semi-auto`, `--conf 0.25`, `--max-horizontal-aspect 3.0` |
+| Analyze | | `--dm-range 5 --dm-step 0.1 --rm-min -1000 --rm-max 1000 --seed 42`, with a wider RM range when a high \|RM\| is expected. The CLI falls back to `--dm-range 10` and RM ±50000 when they are omitted |
+| Dashboard | Reference DM, from an earlier stage or H5 `attrs["dm"]` | `--top-n 10` |
+| Common RM | RM range of the science case | `--n-null 1000`, `--min-time-snr 7`, `--min-peak-snr 7` |
+
+## Stage 1: Cut
+
+On the raw-data host, list the scans of a beam and any missing file indices, and read the `TBIN`, `NPOL`, `NCHAN`, and duration that later commands take. `--toa-list` also checks that given TOAs lie inside the observation:
 
 ```bash
 python <skill-dir>/scripts/check_raw.py <raw-dir> --beam <n> [--raw-prefix <prefix>] [--toa-list <toa-list>]
 ```
 
-Pass `--toa-list` if the user already provided a TOA file so `check_raw.py` verifies `0 <= toa < duration` in the same pass. If multiple scans exist in `<raw-dir>`, confirm `--raw-prefix` with the user and include `raw_prefix` in the event table. Reuse `TBIN`, `NPOL`, `NCHAN`, and observation duration in later steps without re-reading raw headers.
-
-### 2.2 Collect TOAs from Search Figures and Pause for Human Adjustment
-
-Skip this step if the user already gave a finalized TOA file or `Burst.txt` (jump straight to step 2.3).
+Collect TOAs from search figures, or check a finished TOA list or event table:
 
 ```bash
 python <skill-dir>/scripts/collect_toas.py <figure-dir> <tables>/<FRB>_<date>_toas.txt --tbin <TBIN> --segment-length <samples> --duration <duration>
-```
-
-`collect_toas.py` extracts the seconds after the last `-` of each `.jpg`/`.png`, rounds each TOA to **2 decimal places**, sorts by time, writes `<toa> <figure_name>`, and reports any skipped figures, out-of-range TOAs, and adjacent TOAs closer than one cut window (`segment_length * TBIN`).
-
-If close pairs, out-of-range TOAs, or skipped figures are reported, **report them to the user and pause** so the user can edit the TOA txt file (e.g., merge close bursts into one TOA, drop duplicates, or specify `start_sample` in the event table). If zero issues are reported, proceed directly to step 2.3 without pausing or repeating `--check`.
-
-### 2.3 Re-confirm No Overlaps, Build Event Table, and Cut
-
-After human edits, or when the user supplied an existing TOA/`Burst.txt` file, confirm zero overlapping or out-of-range cuts:
-
-```bash
 python <skill-dir>/scripts/collect_toas.py --check <toa-or-burst-file> --tbin <TBIN> --segment-length <samples> --duration <duration>
 ```
 
-If overlaps or out-of-range TOAs remain, report them and wait for adjustment. Once clean, read [references/data-and-results.md](references/data-and-results.md) for the exact event-table column format and optional header columns (`base` has no leading `/`; `beam` is an integer like `1` for `M01`), write `<tables>/<FRB>_Burst.txt`, and cut:
+Collecting takes the seconds after the last `-` of each `.jpg` or `.png` name, keeps **two decimals**, writes `<toa> <figure name>` in time order, and reports figures without a TOA, TOAs outside the observation, and neighbors closer than one cut window (`segment_length × TBIN`). `--check` exits 1 while cuts overlap or a TOA lies outside the observation. Cut when the collection reports nothing or `--check` exits 0.
+
+Write the event table `<tables>/<FRB>_Burst.txt` in the [event-table format](references/01-data-and-results.md#event-table), then cut:
 
 ```bash
 python batch_processing/batch_cut_burst_data.py --burst-txt <tables>/<FRB>_Burst.txt --output-root <cut-root>/<FRB> --save-frb-name <FRB> --segment-length <samples> --workers 8
 ```
 
-Use `--by-source` (with `--output-root <cut-root>`) instead of `--save-frb-name` when one table holds multiple sources; add `--dry-run` first only for multi-source or complex tables.
+For several sources in one table, use `--by-source` with `--output-root <cut-root>` in place of `--save-frb-name`; `--dry-run` shows the groups and raw files without writing.
 
-**Check once after cutting:**
+## Stage 2: Calibrate
 
-```bash
-python <skill-dir>/scripts/check_products.py cut <cut-root>/<FRB>/<date>
-```
-
-Confirm cut count matches the TOA list and DM/beam/length match the request.
-
-## 3. Stage 2 — Calibrate
-
-Ensure `<tables>/h5_calibration_dm_file.txt` has a row matching the source (`FRB_name DM RA DEC`, plus optional `date_start date_end target_time_reso_ms`; see [references/data-and-results.md](references/data-and-results.md)). Confirm any custom `--cal-npz` path exists before running.
-
-**Frequency resolution note for RM:** Default saved resolution is `(8, 8)` (0.393 ms, 512 ch for standard 49.152 us / 4096 ch data). For 4-pol observations expecting |RM| > 4500 rad m^-2, propose finer `--down-freq` (above ~10800 rad m^-2, 512 ch loses >50% linear polarization at 1000 MHz). Use `--down-time 1` when raw-time peak flux is needed.
-
-Run batch calibration (note: `batch_calibration.py` processes all dates under `<cut-root>/<FRB>` and skips existing `*_cal.h5`):
+The [source table](references/01-data-and-results.md#source-table) needs a row `FRB_name DM RA DEC` for the source. Look for an existing one first, such as `batch_processing/h5_calibration_dm_file.txt` in the user's checkout.
 
 ```bash
 python batch_processing/batch_calibration.py --root-dir <cut-root> --cal-root <cal-root> --dm-file <tables>/h5_calibration_dm_file.txt --cal-npz highcal_20201014_psr_tny.npz --noise-period-s 0.2 --only <FRB> --workers 8
 ```
 
-Add `--down-time`, `--down-freq`, `--time-crop-samples`, `--target-time-reso-ms`, `--output-time-samples`, or `--no-rfi-fft` only when requested.
+The command covers every date under `<cut-root>/<FRB>`.
 
-**Check once after calibration:**
+The saved resolution limits what later stages can measure. Automatic down-sampling saves 49.152 us, 4096-channel data at `(8, 8)`, which gives 0.393 ms and 512 channels. A channel of width `Δν` at frequency `ν` (Hz) scales linear polarization by `sin(x)/x` with `x = 2·RM·c²·Δν/ν³` rad: with 512 channels at 1000 MHz, 0.9 near |RM| = 4500 rad m^-2 and 0.5 near 10800 rad m^-2. When `npol=4` data may exceed 4500, propose a smaller `--down-freq`. Use `--down-time 1` when the raw-time peak flux is needed.
 
-```bash
-python <skill-dir>/scripts/check_products.py cal <cal-root>/<FRB>/<date> --cut-dir <cut-root>/<FRB>/<date>
-```
+## Stage 3: Detect and Review
 
-For `npol=4`, also inspect the generated `*_noise_cal_diagnostic.png` once (clean square waves in A/B, stable phase in C). If calibration ran on a remote host, transfer `<cal-root>/<FRB>/<date>` to the user's machine before stage 3.
-
-## 4. Stage 3 — Burst Detection and Human Review
-
-**Standard path (`semi-auto`):** Interactive review runs on the user's machine. Give the user **one single-line command** ready to copy-paste and **pause until the user confirms review is done**:
+Give the user this command on a single line and wait until they say the review is done:
 
 ```bash
 python -m after.burst_detect --mode semi-auto --cal-dir <cal-root>/<FRB>/<date> --model-path models/best_model_yolo11n_ema.pth --output-dir <detections>/<FRB>/<date>
 ```
 
-Remind the user briefly of window keys only if helpful: `Enter` accept, left-drag redraw (clears model boxes on first drag), right-click undo, `x` mark empty, `q`/`Esc` save progress and quit.
-
-**Optional unattended path (`auto`) / partial re-review:** Run `--mode auto` only when the user explicitly requests automatic detection. To re-review specific files later without redoing all files, drop their keys from `detections.json` and give the user the same `semi-auto` command above:
+The window shows its keys; add that closing it accepts the current boxes. The same command resumes an interrupted review, because files already in `detections.json` are skipped. To review some files again, drop their keys first:
 
 ```bash
 python <skill-dir>/scripts/drop_detection_keys.py <detections>/<FRB>/<date>/detections.json <key-or-substring> ...
 ```
 
-**Check once after detection/review finishes:**
-
-```bash
-python <skill-dir>/scripts/check_products.py det <cal-root>/<FRB>/<date> --det-dir <detections>/<FRB>/<date>
-```
-
-Do not re-inspect individual `plots/*_det.png` files that the user just reviewed in `semi-auto` unless the user asks or `check_products.py det` reports a problem.
-
-## 5. Stage 4 — Burst Analysis
-
-When starting directly at Stage 4 without having run Stage 3 in this session, run `check_products.py det <cal-root>/<FRB>/<date>` once first to confirm `attrs["bursts"]` and read `npol` and `dm` (note: H5s labeled outside `burst_detect` without `burst_rfi_*` are still accepted by `burst_analysis.py`).
-
-Run `after.burst_analysis` with the confirmed DM and RM bounds (`--rm-min`/`--rm-max` are ignored for `npol=2`; for `npol=4`, use `-1000..1000` by default or the requested science range):
+## Stage 4: Analyze
 
 ```bash
 python -m after.burst_analysis --cal-dir <cal-root>/<FRB>/<date> --output-dir <analysis>/<FRB>/<date> --dm-range 5 --dm-step 0.1 --rm-min -1000 --rm-max 1000 --seed 42
 ```
 
-Add `--target-down-time` / `--target-down-freq` (integer multiples of saved factors), `--rfi-pixel-mask`, or a different RM time gate (`--rm-peak-fraction`, default `0.2`; `--rm-min-time-snr`, default `3`) only when requested.
+`npol=2` data give no RM or polarization, and the RM bounds are ignored. H5 files labeled outside `burst_detect` lack the `burst_rfi_*` products: `check_products.py det` reports that, and the analysis still accepts them. Read the result columns with the [status definitions](references/01-data-and-results.md#analysis-products-and-statuses).
 
-**Check once after analysis:**
-
-```bash
-python <skill-dir>/scripts/check_products.py analysis <analysis>/<FRB>/<date> --cal-dir <cal-root>/<FRB>/<date>
-```
-
-Use the status counts and `burst_results.csv` to summarize results (see [references/data-and-results.md](references/data-and-results.md) for status definitions). Inspect per-burst diagnostic PNGs when interpreting detections, diagnosing `failed`/`invalid` rows, or investigating `ok` rows with extreme uncertainties (e.g., `dm_err > dm_range` flagged by `check_products.py analysis` or `bandwidth_gauss_err >> bandwidth`). An all-empty accepted set produces a header-only CSV with `status="no_bursts"` — treat it as a completed zero-burst result.
-
-## 6. Stage 5 — Observation Dashboard and Final Report
-
-For dashboard-only runs on unchecked AFTER results, run `check_products.py analysis` once when the manifest and all three status columns are available. For a standalone legacy CSV, run the dashboard directly and report which [RM field](references/data-and-results.md) determined reliability. To apply the competing-peak criterion to old results without `rm_contrast`, rerun Stage 4 from labeled H5 files.
+## Stage 5: Dashboard
 
 ```bash
 python -m after.burst_dashboard --csv <analysis>/<FRB>/<date>/burst_results.csv --output <analysis>/<FRB>/<date>/burst_dashboard.html --analysis-dir <analysis>/<FRB>/<date> --source <FRB> --date <date> --reference-dm <DM> --top-n 10
 ```
 
-Confirm the HTML file exists and is non-empty, then deliver a concise report covering: source/date/beam, stages completed, output paths, burst/file counts and measurement statuses (`properties_status`, `dm_status`, `rm_status`), any warnings or `failed`/`invalid` rows, and the next action if paused at a human gate.
+An old CSV without a manifest and the three status columns cannot pass `check_products.py analysis`; build the dashboard directly and report which RM field decided its reliability. To apply the competing-peak criterion to results without `rm_contrast`, rerun stage 4 from the labeled H5 files.
 
-## 7. Optional — Multi-Burst Common RM (`after.burst_sync_rm`)
+## Common RM of Several Bursts
 
-Use `after.burst_sync_rm` when combining multiple labeled `npol=4` bursts (e.g., weak individual bursts or multi-epoch bursts) to search for a shared RM with off-pulse empirical false-alarm tests. It reads `attrs["bursts"]` directly from calibrated H5 files and does not require `burst_analysis`.
+`after.burst_sync_rm` searches for one RM shared by labeled `npol=4` bursts, such as weak bursts or bursts of several epochs, and tests it against off-pulse trials. It reads `attrs["bursts"]` from the calibrated H5 files and needs no stage 4.
 
 ```bash
 python -m after.burst_sync_rm --cal-dir <cal-root>/<FRB>/<date> --output-dir <run-root>/joint_rm/<FRB>/<date> --rm-min -1000 --rm-max 1000 --n-null 1000
 ```
 
-- `--output-dir` must not already exist. Add `--recursive` when spanning multiple date directories under `<cal-root>/<FRB>`, or pass `--file-list <txt>` (one H5 path per line) to select specific files; add `--load-workers 4` for large batches.
-- Set `--rm-min`/`--rm-max` for the science case before inspecting results (CLI default is `±50000`; confirm RM range if unknown); the whole range is searched blind. Check the Stage 2 channel-width depolarization note if `|RM| > 4500 rad m^-2` at 512 saved channels.
-- Two-product (`npol=2`) files are skipped automatically with a recorded reason.
-- **Verify and report:** read `summary.json` and inspect `burst_sync_rm.png`. Report the `time_pa_power` peak RM, peak robust z, empirical p, contributing component and sample counts, and the status (`detected` means `p <= 0.05` with the peak inside the range). See [references/common-rm.md](references/common-rm.md) for the selection rule, status definitions, artifacts, and optional flags.
+`--output-dir` must not exist yet. Fix the RM range from the science case before looking at a result, because the whole range is searched blind and enters the false-alarm probability; the channel-width limit of stage 2 applies here too. `--recursive` covers several dates below `--cal-dir`, and `--file-list <txt>` selects H5 files.
+
+Read `summary.json` and look at `burst_sync_rm.png`, then report the peak RM, its robust z, the empirical p, the number of contributing components and samples, and the status. `detected` means p ≤ 0.05 with the peak inside the range.
