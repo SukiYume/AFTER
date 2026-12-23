@@ -23,6 +23,11 @@ Read a reference when its topic comes up:
 - [03-common-rm.md](references/03-common-rm.md): the common-RM method, options, products, and statuses.
 - [04-installation.md](references/04-installation.md): installing or validating AFTER and this skill.
 
+Placeholders in the commands:
+
+- `<skill-dir>` is the folder of this file; on a remote host it is `skills/fast-frb-observation-processing` in that checkout.
+- `<tables>`, `<cut-root>`, `<cal-root>`, `<detections>`, `<analysis>`, and `<joint-rm>` are the output folders. When the user names none, propose one run folder that holds them as `tables/`, `cut/`, `cal/`, `detections/`, `analysis/`, and `joint_rm/`. All but `<tables>` keep their products in `<FRB>/<date>/`.
+
 ## Acceptance
 
 Each stage reads the product of the one before, so a stage has to pass before the next one starts, and a run that begins in the middle checks the product it starts from. A stage passes when its checker exits 0 and the settings the checker prints match the request:
@@ -34,7 +39,9 @@ python <skill-dir>/scripts/check_products.py det <cal-root>/<FRB>/<date> --det-d
 python <skill-dir>/scripts/check_products.py analysis <analysis>/<FRB>/<date> --cal-dir <cal-root>/<FRB>/<date>
 ```
 
-The directory options are optional; leave one out when that directory is not at hand. A checker cannot judge these points, so look at them yourself:
+`--cut-dir`, `--det-dir`, and `--cal-dir` are optional; leave one out when that directory is not at hand.
+
+A checker cannot judge these points, so look at them yourself:
 
 - **Cut:** the number of cuts equals the number of confirmed TOAs.
 - **Calibrate:** for `npol=4`, each `*_noise_cal_diagnostic.png` shows clean square waves in panels A and B that stay aligned across the time blocks of panel C.
@@ -51,15 +58,15 @@ The final report gives source, date, beam, completed stages, output paths, file 
   - the scan, when the raw directory holds several. Its prefix goes into `raw_prefix` of the event table, because the cutter otherwise treats the files of all scans as one observation;
   - TOAs that are too close, outside the observation, or missing from a figure name. The user can merge bursts under one TOA, drop duplicates, or set `start_sample` in the event table;
   - the burst regions, which the user reviews in `semi-auto`. Run `--mode auto` only on explicit request;
-  - overwriting or deleting existing products. Name the paths and what they lose: `--overwrite` of cuts first deletes every cut of that source, output date, and beam, including cuts outside the current event table, and `--overwrite` of calibration clears the reviewed labels in `attrs["bursts"]`.
-- **Existing files stay.** Cutting and calibration skip outputs that exist, even when the settings changed, so give changed settings a new directory. Leave the user's catalogs unchanged. Once the user has edited a TOA list, only check it: collecting again overwrites the edits.
+  - overwriting or deleting existing products, which can lose cuts and reviewed labels. Name the paths and what they lose, as listed in [Skipping and Overwriting](references/02-reruns-and-recovery.md#skipping-and-overwriting).
+- **Existing files stay.** Changed settings get a new directory, the user's catalogs stay unchanged, and a TOA list the user has edited is only checked, because collecting again overwrites the edits.
 
 ## Setup
 
 - **Repository root:** the path the user gives, then `DATA_PROCESSING_ROOT`, then the current directory when it holds `after/`, `batch_processing/`, `gain_para.csv`, `highcal_20201014_psr_tny.npz`, and `models/best_model_yolo11n_ema.pth`. Run every AFTER command from this root in the target Python environment, for example through `conda run -n <env> ...` on Windows.
-- **Helper scripts:** `<skill-dir>` is the folder of this file; on a remote host it is `skills/fast-frb-observation-processing` in that checkout. `check_raw.py` and `check_products.py` need the processing environment, while `collect_toas.py` and `drop_detection_keys.py` need only the standard library.
+- **Helper scripts:** `check_raw.py` and `check_products.py` need the processing environment, while `collect_toas.py` and `drop_detection_keys.py` need only the standard library.
 - **Hosts:** stages 1 and 2 run where the raw data are. The review needs a display, so transfer `<cal-root>/<FRB>/<date>` to the user's machine and run stages 3–5 there. With `--mode auto`, stages 3–5 can stay on the remote host.
-- **Directories:** when the user names none, propose one `<run-root>` with `tables/` and `{cut,cal,detections,analysis,joint_rm}/<FRB>/<date>/`. Pass `--output-dir` explicitly, because detection and analysis otherwise write inside the calibrated directory.
+- **Output directories:** pass `--output-dir` explicitly, because detection and analysis otherwise write inside the calibrated directory.
 - **Inputs:** look in the files, the catalogs, and the H5 and FITS metadata first. Ask for everything still missing for the requested stages in one message, and name in it the defaults you will use. The further options that `--help` lists, such as crops, RFI modes, and the RM time gate, change the measurements, so set them only on request.
 
 | Stage | Must come from the source or the user | Defaults |
@@ -116,7 +123,7 @@ Give the user this command on a single line and wait until they say the review i
 python -m after.burst_detect --mode semi-auto --cal-dir <cal-root>/<FRB>/<date> --model-path models/best_model_yolo11n_ema.pth --output-dir <detections>/<FRB>/<date>
 ```
 
-The window shows its keys; add that closing it accepts the current boxes. The same command resumes an interrupted review, because files already in `detections.json` are skipped. To review some files again, drop their keys first:
+The window shows its keys; add that closing it accepts the current boxes. The same command resumes an interrupted review. To review some files again, drop their keys first:
 
 ```bash
 python <skill-dir>/scripts/drop_detection_keys.py <detections>/<FRB>/<date>/detections.json <key-or-substring> ...
@@ -143,7 +150,7 @@ An old CSV without a manifest and the three status columns cannot pass `check_pr
 `after.burst_sync_rm` searches for one RM shared by labeled `npol=4` bursts, such as weak bursts or bursts of several epochs, and tests it against off-pulse trials. It reads `attrs["bursts"]` from the calibrated H5 files and needs no stage 4.
 
 ```bash
-python -m after.burst_sync_rm --cal-dir <cal-root>/<FRB>/<date> --output-dir <run-root>/joint_rm/<FRB>/<date> --rm-min -1000 --rm-max 1000 --n-null 1000
+python -m after.burst_sync_rm --cal-dir <cal-root>/<FRB>/<date> --output-dir <joint-rm>/<FRB>/<date> --rm-min -1000 --rm-max 1000 --n-null 1000
 ```
 
 `--output-dir` must not exist yet. Fix the RM range from the science case before looking at a result, because the whole range is searched blind and enters the false-alarm probability; the channel-width limit of stage 2 applies here too. `--recursive` covers several dates below `--cal-dir`, and `--file-list <txt>` selects H5 files.

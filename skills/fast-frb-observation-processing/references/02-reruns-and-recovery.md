@@ -14,8 +14,8 @@ A change reaches every later stage, so rebuild from the first one it affects:
 
 ## Skipping and Overwriting
 
-- **Cutting and calibration** skip existing outputs without comparing settings. `--overwrite` rebuilds in place; for cuts it clears `<FRB>-<output_date>-M<beam>-*.h5` and `obs_info.json` first. To rebuild a few cuts, remove only their files. The single-observation calibrator has `OVERWRITE = True` in `after/calibration.py`, and the single-observation cutter has no such setting.
-- **Detection** skips every file whose key is in `detections.json`. Recalibrated files have lost their labels, so use a new detection directory or drop the affected keys with `scripts/drop_detection_keys.py`.
+- **Cutting and calibration** skip existing outputs without comparing settings. `--overwrite` rebuilds in place. For cuts it first deletes `<FRB>-<output_date>-M<beam>-*.h5`, including cuts outside the current event table, and `obs_info.json`; for calibration it clears the reviewed labels in `attrs["bursts"]`. To rebuild a few cuts, remove only their files. The single-observation calibrator has `OVERWRITE = True` in `after/calibration.py`, and the single-observation cutter has no such setting.
+- **Detection** skips every file whose key is in `detections.json`. After a recalibration, use a new detection directory or drop the affected keys with `scripts/drop_detection_keys.py`.
 - **Analysis** resets `burst_results.csv` when it starts and leaves the plots of removed regions behind. Use a fresh analysis directory when labels change.
 
 ## Recovery
